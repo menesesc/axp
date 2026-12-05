@@ -14,6 +14,7 @@ import { BillingTab } from '@/components/sales/billing-tab';
 import { ByShiftTab } from '@/components/sales/by-shift-tab';
 import { AuditTab } from '@/components/sales/audit-tab';
 import { CsvTab } from '@/components/sales/csv-tab';
+import { InformeTab } from '@/components/sales/informe-tab';
 import { SalesRangeProvider, useSalesRange, useSalesTurno, type Turno } from '@/components/sales/range-context';
 import { SubirPdfMaxirest } from '@/components/sales/subir-pdf-maxirest';
 import { BarraFiltros } from '@/components/ui/barra-filtros';
@@ -75,12 +76,18 @@ export default function VentasPage() {
                 {tabs.puede('turnos') && (
                   <TabsTriggerLinea value="turnos">Por turno</TabsTriggerLinea>
                 )}
+                {tabs.puede('informe') && (
+                  <TabsTriggerLinea value="informe">Informe</TabsTriggerLinea>
+                )}
                 {tabs.puede('auditoria') && (
                   <TabsTriggerLinea value="auditoria">Auditoría</TabsTriggerLinea>
                 )}
                 {tabs.puede('csv') && <TabsTriggerLinea value="csv">Ventas (CSV)</TabsTriggerLinea>}
               </TabsListLinea>
-              <FiltrosVentas conTurno={tab === 'cierres' || tab === 'ranking'} />
+              {/* El informe va a una sola fecha: tiene su propio selector. */}
+              {tab !== 'informe' && (
+                <FiltrosVentas conTurno={tab === 'cierres' || tab === 'ranking'} />
+              )}
             </div>
 
             {tabs.puede('cierres') && (
@@ -111,6 +118,11 @@ export default function VentasPage() {
             {tabs.puede('turnos') && (
               <TabsContent value="turnos" className="mt-0">
                 <ByShiftTab />
+              </TabsContent>
+            )}
+            {tabs.puede('informe') && (
+              <TabsContent value="informe" className="mt-0">
+                <InformeTab />
               </TabsContent>
             )}
             {tabs.puede('auditoria') && (

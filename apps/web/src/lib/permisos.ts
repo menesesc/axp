@@ -270,6 +270,15 @@ export const SECCIONES: SeccionDef[] = [
     importes: true,
   },
   {
+    value: 'ventas.informe',
+    modulo: MODULO.VENTAS,
+    label: 'Informe',
+    tab: 'informe',
+    paginas: ['/ventas'],
+    apis: ['/api/sales/informe'],
+    importes: true,
+  },
+  {
     value: 'ventas.auditoria',
     modulo: MODULO.VENTAS,
     label: 'Auditoría',
@@ -535,6 +544,7 @@ export const SECCION = {
   VENTAS_PAGOS: 'ventas.pagos',
   VENTAS_FACTURACION: 'ventas.facturacion',
   VENTAS_TURNOS: 'ventas.turnos',
+  VENTAS_INFORME: 'ventas.informe',
   VENTAS_AUDITORIA: 'ventas.auditoria',
   VENTAS_CSV: 'ventas.csv',
   CONCILIACION_INSUMOS: 'conciliacion.insumos',
