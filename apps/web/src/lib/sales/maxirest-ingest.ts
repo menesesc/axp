@@ -38,6 +38,22 @@ export function isMaxirestEmail(args: {
 }
 
 /**
+ * Excepción: cierres de Maxirest emitidos con otro CUIT que se cargan en una
+ * empresa existente. Solo afecta a las ventas Maxirest (no a facturas ni a la
+ * identidad de la empresa, que conserva su CUIT).
+ *
+ * - 33-71215244-9 (WEISS Y MONTES SANTOS): sociedad con la que el restaurante
+ *   facturaba antes de WALPINA (30-71923869-2). Sus cierres históricos van a
+ *   las ventas de WALPINA.
+ *
+ * A estos cierres no se les generan pedidos internos de stock: son ventas
+ * históricas y armarían pedidos pendientes de fechas viejas.
+ */
+const CUIT_MAXIREST_ALIAS: Record<string, string> = {
+  '33712152449': '30719238692',
+}
+
+/**
  * Extrae texto plano de un PDF usando pdf-parse v1.
  */
 async function extractPdfText(buffer: Buffer): Promise<string> {
@@ -112,8 +128,9 @@ export async function ingestMaxirestPdf(
       bucket = `axp-client-${cliente.cuit}`
     }
   } else {
+    const cuitEmpresa = CUIT_MAXIREST_ALIAS[parsed.cuit] ?? parsed.cuit
     const cliente = await prisma.clientes.findUnique({
-      where: { cuit: parsed.cuit },
+      where: { cuit: cuitEmpresa },
       select: { id: true, cuit: true },
     })
     if (cliente) {
@@ -172,8 +189,9 @@ export async function ingestMaxirestPdf(
 
   // Pedidos internos automáticos del día (ventas × receta por depósito).
   // Best-effort: un error acá no debe invalidar el cierre ya guardado.
+  const esAlias = parsed.cuit in CUIT_MAXIREST_ALIAS
   try {
-    await sincronizarPedidosVentas(clienteId, fechaIso)
+    if (!esAlias) await sincronizarPedidosVentas(clienteId, fechaIso)
   } catch (err) {
     console.error('Error generando pedidos internos desde el cierre:', err)
   }
