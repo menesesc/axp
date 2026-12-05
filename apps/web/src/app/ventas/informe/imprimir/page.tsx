@@ -24,7 +24,7 @@ function Hoja() {
   const pedida = sp.get('fecha')
   const fecha = pedida && /^\d{4}-\d{2}-\d{2}$/.test(pedida) ? pedida : null
   const { clienteNombre } = useUser()
-  const { data, error } = useInformeVentas(fecha)
+  const { data, error } = useInformeVentas(fecha, sp.get('inflacion') ?? '')
   // ?auto=0 muestra la hoja sin abrir el diálogo (para revisarla en pantalla).
   const auto = sp.get('auto') !== '0'
   const impreso = useRef(false)
@@ -48,6 +48,8 @@ function Hoja() {
           .no-print { display: none !important; }
           .informe-ventas .bloque, .informe-ventas tr { break-inside: avoid; }
           .informe-ventas { font-size: 12px; }
+          .informe-ventas.space-y-8 > * + * { margin-top: 9mm !important; }
+          .informe-ventas .tabla td { padding-top: 9px; padding-bottom: 9px; }
           * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
       `}</style>

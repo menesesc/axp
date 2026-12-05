@@ -22,7 +22,8 @@ describe('armarInformeVentas', () => {
     // Sin datos del año anterior no se compara ni se ajusta.
     expect(sem!.anioAnterior).toBeNull()
     expect(inf.factorInteranual).toBeNull()
-    expect(inf.esperadoMesActual.porAnioAnterior).toBeNull()
+    expect(inf.esperadoMesActual.porCrecimiento).toBeNull()
+    expect(inf.esperadoMesActual.porInflacion).toBeNull()
   })
 
   test('los días sin cierre cuentan como cero, los anteriores al primer cierre no', () => {
@@ -63,12 +64,22 @@ describe('armarInformeVentas', () => {
     expect(inf.bloques[0]!.variacionAnioAnterior).toBeCloseTo(0.5)
     const dic = inf.esperadoMesActual
     expect(dic.mismoMesAnioAnterior!.promedioDiario).toBe(100)
-    expect(dic.porAnioAnterior!.promedioDiario).toBeCloseTo(150)
-    expect(dic.porAnioAnterior!.total).toBeCloseTo(150 * 31)
-    expect(dic.porAnioAnterior!.ajustado).toBe(true)
+    expect(dic.porCrecimiento!.promedioDiario).toBeCloseTo(150)
+    expect(dic.porCrecimiento!.total).toBeCloseTo(150 * 31)
     const ene = inf.esperadoMesProximo
     expect(ene.mismoMesAnioAnterior!.promedioDiario).toBe(120)
-    expect(ene.porAnioAnterior!.promedioDiario).toBeCloseTo(180)
+    expect(ene.porCrecimiento!.promedioDiario).toBeCloseTo(180)
+  })
+
+  test('ajuste por inflación de referencia aunque no haya crecimiento interanual', () => {
+    // Solo diciembre 2025 cargado: hay mismo mes, no hay trimestre del año anterior.
+    const dias = [...serie('2025-12-01', '2025-12-31', () => 100), ...serie('2026-05-01', '2026-12-02', () => 150)]
+    const inf = armarInformeVentas('2026-12-02', dias, { inflacionAnual: 0.3 })
+    expect(inf.factorInteranual).toBeNull()
+    expect(inf.esperadoMesActual.porCrecimiento).toBeNull()
+    expect(inf.esperadoMesActual.porInflacion!.promedioDiario).toBeCloseTo(130)
+    expect(inf.esperadoMesActual.porInflacion!.total).toBeCloseTo(130 * 31)
+    expect(inf.esperadoMesProximo.porInflacion).toBeNull()
   })
 
   test('sin ventas no rompe', () => {

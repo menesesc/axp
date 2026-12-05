@@ -11,7 +11,8 @@ export const dynamic = 'force-dynamic'
 /**
  * Informe de ventas a una fecha (?fecha=YYYY-MM-DD, por defecto ayer): última
  * semana, último mes, últimos 3 meses y lo esperado para el mes en curso y el
- * próximo. El cálculo vive en lib/sales/informe-ventas.
+ * próximo. ?inflacion=NN ajusta el año anterior por esa inflación anual (%).
+ * El cálculo vive en lib/sales/informe-ventas.
  */
 export async function GET(request: NextRequest) {
   const { clienteId, verImportes, error } = await requireSeccion(SECCION.VENTAS_INFORME)
@@ -55,7 +56,11 @@ export async function GET(request: NextRequest) {
     tickets: Number(f.tickets ?? 0),
   }))
 
-  const informe = armarInformeVentas(fecha, dias)
+  // ?inflacion=30 → 30% anual de referencia para ajustar el año anterior.
+  const infl = Number(request.nextUrl.searchParams.get('inflacion'))
+  const inflacionAnual = Number.isFinite(infl) && infl > 0 && infl < 1000 ? infl / 100 : null
+
+  const informe = armarInformeVentas(fecha, dias, { inflacionAnual })
   return NextResponse.json({
     ...informe,
     primerCierre,

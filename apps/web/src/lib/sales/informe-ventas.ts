@@ -13,11 +13,13 @@
  *   informan aparte.
  * - Si el período empieza antes del primer cierre cargado, se cuentan los días
  *   desde ese primer cierre: si no, los días sin datos bajarían el promedio.
- * - Lo esperado sale de dos lados:
- *   1. Año anterior: el promedio diario del mismo mes del año pasado,
- *      ajustado por cuánto crecieron las ventas (últimos 90 días contra los
- *      mismos 90 días del año pasado). En pesos el ajuste absorbe la inflación.
- *   2. Tendencia: el promedio de cada día de la semana en las últimas 8
+ * - Lo esperado sale de tres lados:
+ *   1. Inflación: el promedio diario del mismo mes del año pasado por
+ *      (1 + inflación anual de referencia), que carga el usuario.
+ *   2. Crecimiento: el mismo promedio ajustado por cuánto crecieron las ventas
+ *      de verdad (últimos 90 días contra los mismos 90 días del año pasado).
+ *      En pesos ese factor ya incluye la inflación.
+ *   3. Tendencia: el promedio de cada día de la semana en las últimas 8
  *      semanas, aplicado a los días del mes. Respeta que un sábado no vende lo
  *      mismo que un lunes. Sirve cuando todavía no hay año anterior.
  */
@@ -62,8 +64,10 @@ export interface Esperado {
   diasDelMes: number
   /** Ventas reales del mismo mes del año anterior. null si no hay. */
   mismoMesAnioAnterior: { total: number; promedioDiario: number; diasConVenta: number } | null
-  /** Según el mismo mes del año anterior (ajustado por crecimiento si se puede). */
-  porAnioAnterior: { promedioDiario: number; total: number; ajustado: boolean } | null
+  /** Mismo mes del año anterior × (1 + inflación de referencia). null sin una de las dos. */
+  porInflacion: { promedioDiario: number; total: number; tasa: number } | null
+  /** Mismo mes del año anterior × crecimiento interanual real. null sin datos. */
+  porCrecimiento: { promedioDiario: number; total: number; factor: number } | null
   /** Según el promedio por día de la semana de las últimas 8 semanas. */
   porTendencia: { promedioDiario: number; total: number } | null
 }
@@ -79,6 +83,8 @@ export interface MesEnCurso {
 
 export interface InformeVentas {
   fecha: string
+  /** Inflación anual de referencia usada (0.3 = 30%). null si no se indicó. */
+  inflacionAnual: number | null
   /** Primer día con cierre cargado, o null si no hay ninguno. */
   primeraFecha: string | null
   bloques: BloqueInforme[]
@@ -156,7 +162,18 @@ const BLOQUES: Array<{ clave: BloqueInforme['clave']; titulo: string; dias: numb
 /** Semanas que se miran para el promedio por día de la semana. */
 const SEMANAS_TENDENCIA = 8
 
-export function armarInformeVentas(fecha: string, dias: DiaVenta[]): InformeVentas {
+export interface OpcionesInforme {
+  /** Inflación anual de referencia (0.3 = 30%) para ajustar el año anterior. */
+  inflacionAnual?: number | null
+}
+
+export function armarInformeVentas(
+  fecha: string,
+  dias: DiaVenta[],
+  opciones: OpcionesInforme = {}
+): InformeVentas {
+  const inflacionAnual =
+    opciones.inflacionAnual != null && Number.isFinite(opciones.inflacionAnual) ? opciones.inflacionAnual : null
   const porFecha = new Map<string, DiaVenta>()
   for (const d of dias) {
     const prev = porFecha.get(d.fecha)
@@ -276,19 +293,26 @@ export function armarInformeVentas(fecha: string, dias: DiaVenta[]): InformeVent
     const mismoMesAnioAnterior = okAnt
       ? { total: pAnt.total, promedioDiario: pAnt.promedioDiario, diasConVenta: pAnt.diasConVenta }
       : null
-    const porAnioAnterior = mismoMesAnioAnterior
-      ? (() => {
-          const prom = mismoMesAnioAnterior.promedioDiario * (factorInteranual ?? 1)
-          return { promedioDiario: prom, total: prom * diasDelMes, ajustado: factorInteranual != null }
-        })()
-      : null
+    const ajustar = (factor: number) => {
+      const prom = mismoMesAnioAnterior!.promedioDiario * factor
+      return { promedioDiario: prom, total: prom * diasDelMes }
+    }
+    const porInflacion =
+      mismoMesAnioAnterior && inflacionAnual != null
+        ? { ...ajustar(1 + inflacionAnual), tasa: inflacionAnual }
+        : null
+    const porCrecimiento =
+      mismoMesAnioAnterior && factorInteranual != null
+        ? { ...ajustar(factorInteranual), factor: factorInteranual }
+        : null
 
     const tot = esperadoTendencia(desde, hasta)
     return {
       mes,
       diasDelMes,
       mismoMesAnioAnterior,
-      porAnioAnterior,
+      porInflacion,
+      porCrecimiento,
       porTendencia: tot == null ? null : { promedioDiario: tot / diasDelMes, total: tot },
     }
   }
@@ -302,6 +326,7 @@ export function armarInformeVentas(fecha: string, dias: DiaVenta[]): InformeVent
 
   return {
     fecha,
+    inflacionAnual,
     primeraFecha,
     bloques,
     factorInteranual,
