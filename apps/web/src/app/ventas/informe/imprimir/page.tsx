@@ -42,14 +42,15 @@ function Hoja() {
   return (
     <div className="mx-auto max-w-[800px] bg-white p-8 print:max-w-none print:p-0">
       <style>{`
-        @page { size: A4; margin: 14mm; }
+        @page { size: A4 portrait; margin: 12mm; }
         @media print {
+          /* Todo el informe está en rem: bajar la base achica letra y
+             espacios parejo para que entre en una sola hoja A4. */
+          html { font-size: 13px !important; }
           html, body { background: #fff !important; }
           .no-print { display: none !important; }
           .informe-ventas .bloque, .informe-ventas tr { break-inside: avoid; }
-          .informe-ventas { font-size: 12px; }
-          .informe-ventas.space-y-8 > * + * { margin-top: 9mm !important; }
-          .informe-ventas .tabla td { padding-top: 9px; padding-bottom: 9px; }
+          .informe-ventas .tabla td { padding-top: 7px; padding-bottom: 7px; }
           * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
       `}</style>
