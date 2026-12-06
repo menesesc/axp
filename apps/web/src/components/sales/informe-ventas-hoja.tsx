@@ -30,6 +30,12 @@ function nombreMes(mes: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+/** Porcentaje "30%" o "12,5%": sin decimales si es entero (redondeado a 0,1). */
+const pctSimple = (tasa: number) => {
+  const v = Math.round(tasa * 1000) / 10
+  return `${fmtNumAR(v, Number.isInteger(v) ? 0 : 1)}%`
+}
+
 const pct = (v: number) => `${v >= 0 ? '+' : ''}${fmtNumAR(v * 100, 1)}%`
 
 function Variacion({ v }: { v: number | null }) {
@@ -65,8 +71,16 @@ export function InformeVentasHoja({ data, empresa }: { data: InformeVentasRespue
   const conAnioAnterior = data.bloques.some((b) => b.anioAnterior)
   const conMismoMes = esperados.some((e) => e.mismoMesAnioAnterior)
   const conInflacion = esperados.some((e) => e.porInflacion)
-  const conCrecimiento = esperados.some((e) => e.porCrecimiento)
+  const conEstacional = esperados.some((e) => e.estacional)
   const conTendencia = esperados.some((e) => e.porTendencia)
+  const ajuste = esperados.find((e) => e.estacional)?.estacional
+  const tituloEsperado = !ajuste
+    ? ''
+    : ajuste.ajuste === 'crecimiento'
+      ? `Esperado (crecimiento ${pct(ajuste.factor - 1)})`
+      : ajuste.ajuste === 'inflacion'
+        ? `Esperado (inflación ${pctSimple(ajuste.factor - 1)})`
+        : 'Esperado (sin ajustar)'
   const conInteranual = data.factorInteranual != null
 
   return (
@@ -154,13 +168,15 @@ export function InformeVentasHoja({ data, empresa }: { data: InformeVentasRespue
               {data.mesEnCurso.diasTranscurridos} días al {fmtFecha(data.fecha).slice(0, 5)}
             </Dato>
             <Dato titulo="Proyección al cierre del mes" valor={fmtAR(data.mesEnCurso.proyeccion)}>
-              {data.mesEnCurso.diasRestantes > 0
-                ? `Lo vendido + ${data.mesEnCurso.diasRestantes} días por tendencia`
-                : 'El mes ya está completo'}
+              {data.mesEnCurso.diasRestantes === 0
+                ? 'El mes ya está completo'
+                : data.mesEnCurso.metodoProyeccion === 'estacional'
+                  ? `Lo vendido + ${data.mesEnCurso.diasRestantes} días según el año anterior`
+                  : `Lo vendido + ${data.mesEnCurso.diasRestantes} días al ritmo actual`}
             </Dato>
             {conInteranual && (
               <Dato titulo="Crecimiento interanual" valor={<Variacion v={data.factorInteranual! - 1} />}>
-                Últimos 3 meses vs. mismos meses del año anterior
+                {data.diasComparadosInteranual} días de los últimos 3 meses vs. los mismos del año anterior
               </Dato>
             )}
           </section>
@@ -172,17 +188,13 @@ export function InformeVentasHoja({ data, empresa }: { data: InformeVentasRespue
                 <tr className="border-b border-slate-300 text-left text-xs text-slate-500">
                   <th className="pr-3 font-semibold">Mes</th>
                   {conMismoMes && <th className="pr-3 text-right font-semibold">Mismo mes año anterior</th>}
+                  {conEstacional && <th className="pr-3 text-right font-semibold">{tituloEsperado}</th>}
                   {conInflacion && (
                     <th className="pr-3 text-right font-semibold">
-                      Con inflación {fmtNumAR((data.inflacionAnual ?? 0) * 100, Number.isInteger((data.inflacionAnual ?? 0) * 100) ? 0 : 1)}%
+                      Con inflación {pctSimple(data.inflacionAnual ?? 0)}
                     </th>
                   )}
-                  {conCrecimiento && (
-                    <th className="pr-3 text-right font-semibold">
-                      Con crecimiento {pct(data.factorInteranual! - 1)}
-                    </th>
-                  )}
-                  <th className="text-right font-semibold">Según tendencia</th>
+                  <th className="text-right font-semibold">Ritmo últimas 8 semanas</th>
                 </tr>
               </thead>
               <tbody>
@@ -199,19 +211,19 @@ export function InformeVentasHoja({ data, empresa }: { data: InformeVentasRespue
                         <CeldaEsperada v={e.mismoMesAnioAnterior} />
                       </td>
                     )}
-                    {conInflacion && (
+                    {conEstacional && (
                       <td className="pr-3 text-right tabular-nums">
-                        <CeldaEsperada v={e.porInflacion} destacar />
+                        <CeldaEsperada v={e.estacional} destacar />
                       </td>
                     )}
-                    {conCrecimiento && (
+                    {conInflacion && (
                       <td className="pr-3 text-right tabular-nums">
-                        <CeldaEsperada v={e.porCrecimiento} destacar />
+                        <CeldaEsperada v={e.porInflacion} />
                       </td>
                     )}
                     <td className="text-right tabular-nums">
                       {conTendencia ? (
-                        <CeldaEsperada v={e.porTendencia} destacar />
+                        <CeldaEsperada v={e.porTendencia} destacar={!conEstacional} />
                       ) : (
                         <span className="text-slate-400">Pocos datos</span>
                       )}
@@ -253,21 +265,26 @@ export function InformeVentasHoja({ data, empresa }: { data: InformeVentasRespue
                 de entonces.
               </p>
             )}
-            {conInflacion && (
+            {conEstacional && (
               <p>
-                <b className="text-slate-700">Con inflación:</b> el año anterior multiplicado por la inflación anual de
-                referencia que cargaste.
+                <b className="text-slate-700">Esperado:</b> lo vendido los mismos días del año anterior (52 semanas
+                antes, mismo día de la semana y misma temporada),{' '}
+                {ajuste?.ajuste === 'crecimiento'
+                  ? 'multiplicado por cuánto crecieron las ventas contra el año anterior (incluye la inflación).'
+                  : ajuste?.ajuste === 'inflacion'
+                    ? 'multiplicado por la inflación anual de referencia que cargaste.'
+                    : 'en pesos de entonces: cargá una inflación de referencia para llevarlo a hoy.'}
               </p>
             )}
-            {conCrecimiento && (
+            {conInflacion && (
               <p>
-                <b className="text-slate-700">Con crecimiento:</b> el año anterior multiplicado por cuánto crecieron
-                las ventas en los últimos 3 meses contra los mismos meses del año anterior (incluye la inflación).
+                <b className="text-slate-700">Con inflación:</b> el mismo mes del año anterior multiplicado por la
+                inflación de referencia que cargaste, para comparar.
               </p>
             )}
             <p>
-              <b className="text-slate-700">Según tendencia:</b> lo que vendió en promedio cada día de la semana en las
-              últimas 8 semanas, aplicado a los días del mes (un mes con 5 sábados espera más que uno con 4).
+              <b className="text-slate-700">Ritmo últimas 8 semanas:</b> lo que vendió en promedio cada día de la
+              semana en las últimas 8 semanas, aplicado al mes. No tiene en cuenta la temporada.
             </p>
           </section>
         </>

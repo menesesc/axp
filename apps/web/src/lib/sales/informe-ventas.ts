@@ -13,13 +13,13 @@
  *   informan aparte.
  * - Si el período empieza antes del primer cierre cargado, se cuentan los días
  *   desde ese primer cierre: si no, los días sin datos bajarían el promedio.
- * - Lo esperado sale de tres lados:
- *   1. Inflación: el promedio diario del mismo mes del año pasado por
- *      (1 + inflación anual de referencia), que carga el usuario.
- *   2. Crecimiento: el mismo promedio ajustado por cuánto crecieron las ventas
- *      de verdad (últimos 90 días contra los mismos 90 días del año pasado).
- *      En pesos ese factor ya incluye la inflación.
- *   3. Tendencia: el promedio de cada día de la semana en las últimas 8
+ * - Lo esperado principal es estacional: lo vendido los mismos días 52 semanas
+ *   antes (mismo día de la semana y misma temporada), llevado a hoy por el
+ *   crecimiento interanual real (días comparables de los últimos 90) o, si no
+ *   se puede medir, por la inflación de referencia que carga el usuario. Un
+ *   restaurante de temporada vende el doble en enero que en noviembre: sin
+ *   esto la proyección no sirve.
+ * - Como referencia secundaria, el ritmo: el promedio de cada día de la semana en las últimas 8
  *      semanas, aplicado a los días del mes. Respeta que un sábado no vende lo
  *      mismo que un lunes. Sirve cuando todavía no hay año anterior.
  */
@@ -35,8 +35,10 @@ export interface DiaVenta {
 export interface Periodo {
   desde: string
   hasta: string
-  /** Días de calendario con datos posibles (desde el primer cierre). */
+  /** Días de calendario del período (desde el primer cierre). */
   dias: number
+  /** Días con cierre o cerrados entre días con cierre (sin huecos de carga). */
+  diasConDatos: number
   diasConVenta: number
   total: number
   promedioDiario: number
@@ -66,19 +68,28 @@ export interface Esperado {
   mismoMesAnioAnterior: { total: number; promedioDiario: number; diasConVenta: number } | null
   /** Mismo mes del año anterior × (1 + inflación de referencia). null sin una de las dos. */
   porInflacion: { promedioDiario: number; total: number; tasa: number } | null
-  /** Mismo mes del año anterior × crecimiento interanual real. null sin datos. */
-  porCrecimiento: { promedioDiario: number; total: number; factor: number } | null
-  /** Según el promedio por día de la semana de las últimas 8 semanas. */
+  /**
+   * El esperado principal: lo vendido los mismos días del año anterior
+   * (52 semanas antes, así coincide el día de la semana) por el ajuste que haya.
+   * Respeta la temporada. null si no hay año anterior.
+   */
+  estacional: { promedioDiario: number; total: number; ajuste: Ajuste; factor: number } | null
+  /** Según el promedio por día de la semana de las últimas 8 semanas (no ve temporada). */
   porTendencia: { promedioDiario: number; total: number } | null
 }
+
+/** Con qué se lleva el año anterior a pesos de hoy. */
+export type Ajuste = 'crecimiento' | 'inflacion' | 'sin_ajuste'
 
 export interface MesEnCurso {
   mes: string
   vendido: number
   diasTranscurridos: number
   diasRestantes: number
-  /** Vendido + lo esperado para los días que faltan (por tendencia). */
+  /** Vendido + lo esperado para los días que faltan. */
   proyeccion: number | null
+  /** De dónde sale lo esperado para los días que faltan. */
+  metodoProyeccion: 'estacional' | 'tendencia' | null
 }
 
 export interface InformeVentas {
@@ -88,8 +99,13 @@ export interface InformeVentas {
   /** Primer día con cierre cargado, o null si no hay ninguno. */
   primeraFecha: string | null
   bloques: BloqueInforme[]
-  /** Crecimiento interanual usado para ajustar (1.35 = +35%). null sin datos. */
+  /**
+   * Crecimiento interanual real (1.35 = +35%): de los últimos 90 días, los que
+   * tienen venta este año y 52 semanas antes. null con menos de 4 semanas así.
+   */
   factorInteranual: number | null
+  /** Días con los que se midió el crecimiento interanual. */
+  diasComparadosInteranual: number
   /** Promedio por día de la semana (0 = domingo) usado para la tendencia. */
   promedioPorDiaSemana: number[] | null
   mesEnCurso: MesEnCurso
@@ -162,6 +178,15 @@ const BLOQUES: Array<{ clave: BloqueInforme['clave']; titulo: string; dias: numb
 /** Semanas que se miran para el promedio por día de la semana. */
 const SEMANAS_TENDENCIA = 8
 
+/** 52 semanas: el "mismo día" del año anterior, con igual día de la semana. */
+const DIAS_ANIO = 364
+
+/** Días comparables mínimos para medir el crecimiento interanual. */
+const MIN_DIAS_INTERANUAL = 28
+
+/** Días seguidos sin cierre que todavía cuentan como local cerrado. */
+const HUECO_MAX = 3
+
 export interface OpcionesInforme {
   /** Inflación anual de referencia (0.3 = 30%) para ajustar el año anterior. */
   inflacionAnual?: number | null
@@ -192,6 +217,19 @@ export function armarInformeVentas(
   const fechas = [...porFecha.keys()].sort()
   const primeraFecha = fechas[0] ?? null
 
+  /**
+   * ¿Hay datos para ese día? Un día sin cierre con cierres a pocos días es un
+   * día cerrado (venta 0); un hueco largo es que no se cargaron cierres (no
+   * hay dato, y no debe bajar los promedios).
+   */
+  const cubierto = (f: string): boolean => {
+    if (porFecha.has(f)) return true
+    for (let k = 1; k <= HUECO_MAX; k++) {
+      if (porFecha.has(sumarDiasIso(f, -k)) && porFecha.has(sumarDiasIso(f, k))) return true
+    }
+    return false
+  }
+
   /** Período [desde, hasta]; null si cae entero antes del primer cierre o después de `fecha`. */
   const periodo = (desde: string, hasta: string): Periodo | null => {
     if (!primeraFecha || hasta < primeraFecha) return null
@@ -201,8 +239,11 @@ export function armarInformeVentas(
     let total = 0
     let cubiertos = 0
     let diasConVenta = 0
+    let diasConDatos = 0
     for (let i = 0; i < n; i++) {
-      const d = porFecha.get(sumarDiasIso(ini, i))
+      const f = sumarDiasIso(ini, i)
+      if (cubierto(f)) diasConDatos++
+      const d = porFecha.get(f)
       if (!d) continue
       total += d.total
       cubiertos += d.cubiertos
@@ -212,9 +253,11 @@ export function armarInformeVentas(
       desde,
       hasta,
       dias: n,
+      diasConDatos,
       diasConVenta,
       total,
-      promedioDiario: total / n,
+      // Sobre los días con datos: un hueco sin cierres cargados no es venta 0.
+      promedioDiario: diasConDatos > 0 ? total / diasConDatos : 0,
       cubiertos,
       promedioCubierto: cubiertos > 0 ? total / cubiertos : null,
     }
@@ -223,7 +266,7 @@ export function armarInformeVentas(
   // Para comparar contra otro período exigimos que tenga datos de verdad, y
   // que cubra casi todo el largo pedido: comparar 90 días contra 10 engaña.
   const comparable = (p: Periodo | null, largo: number): Periodo | null =>
-    p && p.diasConVenta > 0 && p.dias >= largo * 0.8 ? p : null
+    p && p.diasConVenta > 0 && p.diasConDatos >= largo * 0.8 ? p : null
   const variacion = (a: number, b: Periodo | null) =>
     b && b.total > 0 ? a / b.total - 1 : null
 
@@ -246,12 +289,54 @@ export function armarInformeVentas(
     }
   })
 
-  // Crecimiento interanual: últimos 90 días contra los mismos del año pasado.
-  const trimestre = bloques[2]!
+  // Crecimiento interanual: de los últimos 90 días, solo los que tienen venta
+  // este año y 52 semanas antes (mismo día de la semana, misma temporada).
+  // Así sirve aunque falten cierres sueltos en alguno de los dos años.
+  let sumaActual = 0
+  let sumaAnterior = 0
+  let diasComparadosInteranual = 0
+  for (let i = 0; i < 90; i++) {
+    const f = sumarDiasIso(fecha, -i)
+    const hoy = porFecha.get(f)?.total ?? 0
+    const antes = porFecha.get(sumarDiasIso(f, -DIAS_ANIO))?.total ?? 0
+    if (hoy > 0 && antes > 0) {
+      sumaActual += hoy
+      sumaAnterior += antes
+      diasComparadosInteranual++
+    }
+  }
   const factorInteranual =
-    trimestre.anioAnterior && trimestre.anioAnterior.total > 0 && trimestre.actual.total > 0
-      ? trimestre.actual.total / trimestre.anioAnterior.total
-      : null
+    diasComparadosInteranual >= MIN_DIAS_INTERANUAL && sumaAnterior > 0 ? sumaActual / sumaAnterior : null
+
+  // Ajuste para llevar el año anterior a hoy: el crecimiento real si se pudo
+  // medir; si no, la inflación de referencia; si no, nada.
+  const ajuste: { tipo: Ajuste; factor: number } =
+    factorInteranual != null
+      ? { tipo: 'crecimiento', factor: factorInteranual }
+      : inflacionAnual != null
+        ? { tipo: 'inflacion', factor: 1 + inflacionAnual }
+        : { tipo: 'sin_ajuste', factor: 1 }
+
+  /**
+   * Venta esperada entre desde y hasta según los mismos días 52 semanas antes,
+   * por el ajuste. Los días sin dato del año anterior se completan con el
+   * promedio de los que sí tienen; si falta más del 20%, null.
+   */
+  const esperadoEstacional = (desde: string, hasta: string): number | null => {
+    let n = 0
+    let conDato = 0
+    let suma = 0
+    for (let f = desde; f <= hasta; f = sumarDiasIso(f, 1)) {
+      n++
+      const antes = sumarDiasIso(f, -DIAS_ANIO)
+      if (cubierto(antes)) {
+        conDato++
+        suma += porFecha.get(antes)?.total ?? 0
+      }
+    }
+    if (n === 0 || conDato < n * 0.8 || suma <= 0) return null
+    return (suma / conDato) * n * ajuste.factor
+  }
 
   // Promedio por día de la semana de las últimas 8 semanas. Los días sin
   // cierre cuentan como 0 (el local cerró), salvo antes del primer cierre.
@@ -289,30 +374,32 @@ export function armarInformeVentas(
     const mesAnt = mesAnioAnterior(mes)
     const pAnt = periodo(`${mesAnt}-01`, finDeMes(mesAnt))
     // El mes del año anterior tiene que estar casi completo para usarlo.
-    const okAnt = pAnt && pAnt.diasConVenta > 0 && pAnt.dias >= diasEntreIncl(`${mesAnt}-01`, finDeMes(mesAnt)) * 0.8
+    const okAnt =
+      pAnt && pAnt.diasConVenta > 0 && pAnt.diasConDatos >= diasEntreIncl(`${mesAnt}-01`, finDeMes(mesAnt)) * 0.8
     const mismoMesAnioAnterior = okAnt
       ? { total: pAnt.total, promedioDiario: pAnt.promedioDiario, diasConVenta: pAnt.diasConVenta }
       : null
-    const ajustar = (factor: number) => {
-      const prom = mismoMesAnioAnterior!.promedioDiario * factor
-      return { promedioDiario: prom, total: prom * diasDelMes }
-    }
+    // Con inflación de referencia, como comparación, solo si el principal no
+    // la usa ya.
     const porInflacion =
-      mismoMesAnioAnterior && inflacionAnual != null
-        ? { ...ajustar(1 + inflacionAnual), tasa: inflacionAnual }
-        : null
-    const porCrecimiento =
-      mismoMesAnioAnterior && factorInteranual != null
-        ? { ...ajustar(factorInteranual), factor: factorInteranual }
+      mismoMesAnioAnterior && inflacionAnual != null && ajuste.tipo !== 'inflacion'
+        ? (() => {
+            const prom = mismoMesAnioAnterior.promedioDiario * (1 + inflacionAnual)
+            return { promedioDiario: prom, total: prom * diasDelMes, tasa: inflacionAnual }
+          })()
         : null
 
+    const est = esperadoEstacional(desde, hasta)
     const tot = esperadoTendencia(desde, hasta)
     return {
       mes,
       diasDelMes,
       mismoMesAnioAnterior,
       porInflacion,
-      porCrecimiento,
+      estacional:
+        est == null
+          ? null
+          : { promedioDiario: est / diasDelMes, total: est, ajuste: ajuste.tipo, factor: ajuste.factor },
       porTendencia: tot == null ? null : { promedioDiario: tot / diasDelMes, total: tot },
     }
   }
@@ -321,7 +408,19 @@ export function armarInformeVentas(
   const enCurso = periodo(`${mesActual}-01`, fecha)
   const finMes = finDeMes(mesActual)
   const diasRestantes = diasEntreIncl(fecha, finMes) - 1
-  const restante = diasRestantes > 0 ? esperadoTendencia(sumarDiasIso(fecha, 1), finMes) : 0
+  // Lo que falta del mes: por temporada si hay año anterior, si no por ritmo.
+  let restante: number | null = 0
+  let metodoProyeccion: MesEnCurso['metodoProyeccion'] = null
+  if (diasRestantes > 0) {
+    const est = esperadoEstacional(sumarDiasIso(fecha, 1), finMes)
+    if (est != null) {
+      restante = est
+      metodoProyeccion = 'estacional'
+    } else {
+      restante = esperadoTendencia(sumarDiasIso(fecha, 1), finMes)
+      metodoProyeccion = restante == null ? null : 'tendencia'
+    }
+  }
   const vendido = enCurso?.total ?? 0
 
   return {
@@ -330,6 +429,7 @@ export function armarInformeVentas(
     primeraFecha,
     bloques,
     factorInteranual,
+    diasComparadosInteranual,
     promedioPorDiaSemana,
     mesEnCurso: {
       mes: mesActual,
@@ -337,6 +437,7 @@ export function armarInformeVentas(
       diasTranscurridos: diasEntreIncl(`${mesActual}-01`, fecha),
       diasRestantes,
       proyeccion: restante == null ? null : vendido + restante,
+      metodoProyeccion,
     },
     esperadoMesActual: esperado(mesActual),
     esperadoMesProximo: esperado(mesSiguiente(mesActual)),
@@ -348,6 +449,7 @@ function vacio(desde: string, hasta: string): Periodo {
     desde,
     hasta,
     dias: diasEntreIncl(desde, hasta),
+    diasConDatos: 0,
     diasConVenta: 0,
     total: 0,
     promedioDiario: 0,

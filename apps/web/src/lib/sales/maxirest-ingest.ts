@@ -81,6 +81,8 @@ interface IngestOptions {
   filename?: string
   /** Fuerza el clienteId (upload manual / reparse). Sino se resuelve por CUIT. */
   forceClienteId?: string
+  /** No generar pedidos internos (carga de cierres históricos). */
+  sinPedidos?: boolean
 }
 
 /**
@@ -191,7 +193,7 @@ export async function ingestMaxirestPdf(
   // Best-effort: un error acá no debe invalidar el cierre ya guardado.
   const esAlias = parsed.cuit in CUIT_MAXIREST_ALIAS
   try {
-    if (!esAlias) await sincronizarPedidosVentas(clienteId, fechaIso)
+    if (!esAlias && !options.sinPedidos) await sincronizarPedidosVentas(clienteId, fechaIso)
   } catch (err) {
     console.error('Error generando pedidos internos desde el cierre:', err)
   }

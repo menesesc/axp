@@ -22,7 +22,7 @@ describe('armarInformeVentas', () => {
     // Sin datos del año anterior no se compara ni se ajusta.
     expect(sem!.anioAnterior).toBeNull()
     expect(inf.factorInteranual).toBeNull()
-    expect(inf.esperadoMesActual.porCrecimiento).toBeNull()
+    expect(inf.esperadoMesActual.estacional).toBeNull()
     expect(inf.esperadoMesActual.porInflacion).toBeNull()
   })
 
@@ -52,34 +52,55 @@ describe('armarInformeVentas', () => {
     expect(inf.mesEnCurso.proyeccion).toBe(200 + 25 * 100 + 4 * 700)
   })
 
-  test('esperado por año anterior ajustado por crecimiento interanual', () => {
-    // 2025 vende 100 por día; 2026 vende 150 (crece 50%).
+  test('esperado estacional ajustado por crecimiento interanual', () => {
+    // 2025 vende 100 por día y 300 en enero (temporada); 2026 vende 150 (+50%).
     const dias = [
       ...serie('2025-06-01', '2025-12-31', () => 100),
-      ...serie('2026-01-01', '2026-01-31', () => 120),
+      ...serie('2026-01-01', '2026-01-31', () => 300),
       ...serie('2026-06-01', '2026-12-02', () => 150),
     ]
-    const inf = armarInformeVentas('2026-12-02', dias)
+    const inf = armarInformeVentas('2026-12-02', dias, { inflacionAnual: 0.3 })
     expect(inf.factorInteranual).toBeCloseTo(1.5)
+    expect(inf.diasComparadosInteranual).toBe(90)
     expect(inf.bloques[0]!.variacionAnioAnterior).toBeCloseTo(0.5)
     const dic = inf.esperadoMesActual
     expect(dic.mismoMesAnioAnterior!.promedioDiario).toBe(100)
-    expect(dic.porCrecimiento!.promedioDiario).toBeCloseTo(150)
-    expect(dic.porCrecimiento!.total).toBeCloseTo(150 * 31)
-    const ene = inf.esperadoMesProximo
-    expect(ene.mismoMesAnioAnterior!.promedioDiario).toBe(120)
-    expect(ene.porCrecimiento!.promedioDiario).toBeCloseTo(180)
+    // Diciembre 2026 ↔ 52 semanas antes = 02/12/2025 a 01/01/2026: 30 días a 100 y uno a 300.
+    expect(dic.estacional!.ajuste).toBe('crecimiento')
+    expect(dic.estacional!.total).toBeCloseTo((30 * 100 + 300) * 1.5)
+    // Enero ve la temporada: 300 × 1,5 (el 1/1/2027 cae en 02/01/2026 ... 01/02/2026 sin dato → completa con promedio).
+    expect(inf.esperadoMesProximo.estacional!.promedioDiario).toBeCloseTo(450)
+    // Con crecimiento medido, la inflación queda como comparación.
+    expect(dic.porInflacion!.promedioDiario).toBeCloseTo(130)
+    // La proyección del mes usa el año anterior: 2 días vendidos + 29 esperados.
+    expect(inf.mesEnCurso.metodoProyeccion).toBe('estacional')
+    expect(inf.mesEnCurso.proyeccion).toBeCloseTo(300 + (28 * 100 + 300) * 1.5)
+  })
+
+  test('un hueco largo sin cierres no cuenta como venta cero', () => {
+    // Septiembre 2025 cargado, octubre-noviembre no, diciembre sí.
+    const dias = [
+      ...serie('2025-09-01', '2025-09-30', () => 100),
+      ...serie('2025-12-01', '2025-12-31', () => 100),
+      ...serie('2026-09-01', '2026-12-02', () => 150),
+    ]
+    const inf = armarInformeVentas('2026-12-02', dias)
+    // Comparables: 52 semanas antes de 04/09–02/12/2026 → solo los de septiembre y diciembre 2025.
+    expect(inf.factorInteranual).toBeCloseTo(1.5)
+    // Noviembre 2025 sin datos: no hay "mismo mes año anterior" con promedio hundido.
+    const sem = inf.bloques[2]!
+    expect(sem.anioAnterior).toBeNull()
   })
 
   test('ajuste por inflación de referencia aunque no haya crecimiento interanual', () => {
-    // Solo diciembre 2025 cargado: hay mismo mes, no hay trimestre del año anterior.
-    const dias = [...serie('2025-12-01', '2025-12-31', () => 100), ...serie('2026-05-01', '2026-12-02', () => 150)]
+    // Solo diciembre 2025 cargado: hay mismo mes, no hay días comparables recientes.
+    const dias = [...serie('2025-12-01', '2026-01-05', () => 100), ...serie('2026-05-01', '2026-12-02', () => 150)]
     const inf = armarInformeVentas('2026-12-02', dias, { inflacionAnual: 0.3 })
     expect(inf.factorInteranual).toBeNull()
-    expect(inf.esperadoMesActual.porCrecimiento).toBeNull()
-    expect(inf.esperadoMesActual.porInflacion!.promedioDiario).toBeCloseTo(130)
-    expect(inf.esperadoMesActual.porInflacion!.total).toBeCloseTo(130 * 31)
-    expect(inf.esperadoMesProximo.porInflacion).toBeNull()
+    expect(inf.esperadoMesActual.estacional!.ajuste).toBe('inflacion')
+    expect(inf.esperadoMesActual.estacional!.promedioDiario).toBeCloseTo(130)
+    // No se repite como columna aparte.
+    expect(inf.esperadoMesActual.porInflacion).toBeNull()
   })
 
   test('sin ventas no rompe', () => {
