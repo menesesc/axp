@@ -543,21 +543,28 @@ async function processOCRFile(file: InboxFile): Promise<void> {
       }
     }
     
-    // CONTROL DE DUPLICADOS: Verificar si ya existe documento con mismo proveedor+fecha+numero
-    if (proveedorId && parsed.fechaEmision && parsed.numeroCompleto) {
-      const fechaEmisionDate = parseLocalDate(parsed.fechaEmision);
+    // CONTROL DE DUPLICADOS: mismo proveedor + tipo + número (punto de venta y
+    // número) + importe. No se compara la fecha: si el OCR lee mal un día en una de las
+    // dos copias (04/12 vs 05/12), la misma factura entraba dos veces.
+    if (proveedorId && parsed.numeroCompleto) {
+      const esPeriodo = /^\d{6}$/.test(parsed.numeroCompleto);
+      const fechaEmisionDate = parsed.fechaEmision ? parseLocalDate(parsed.fechaEmision) : null;
+      // En los impuestos el número es el período (AAAAMM): el F.931 y la DDJJ
+      // de IVA del mismo mes comparten proveedor y número. Ahí también se exige
+      // la misma fecha.
+      const puedeControlar = !esPeriodo || fechaEmisionDate;
 
-      if (fechaEmisionDate) {
+      if (puedeControlar) {
         const duplicado = await prisma.documentos.findFirst({
           where: {
             clienteId: file.clienteId,
             proveedorId: proveedorId,
-            fechaEmision: fechaEmisionDate,
+            tipo: parsed.tipo || 'FACTURA',
             numeroCompleto: parsed.numeroCompleto,
-            // En los impuestos el número es el período (AAAAMM): el F.931 y la
-            // DDJJ de IVA del mismo mes, presentados el mismo día, comparten
-            // proveedor, fecha y número. Los distingue el importe.
-            ...(/^\d{6}$/.test(parsed.numeroCompleto) ? { total: parsed.total } : {}),
+            // Si el OCR leyó la letra, no choca con otra letra del mismo número.
+            ...(parsed.letra ? { OR: [{ letra: parsed.letra }, { letra: null }] } : {}),
+            ...(parsed.total != null ? { total: parsed.total } : {}),
+            ...(esPeriodo ? { fechaEmision: fechaEmisionDate! } : {}),
           },
           select: { id: true },
         });
