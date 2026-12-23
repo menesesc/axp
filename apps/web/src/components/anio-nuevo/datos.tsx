@@ -1,63 +1,70 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import type { MesaEstado } from '@/components/pos/mapa-mesas'
-import type { ElementoPlano } from '@/components/pos/plano-salon'
-import { COLOR_PAGO, type Fiesta, type ReservaFiesta } from '@/lib/anio-nuevo/comun'
-import type { SalonFiesta } from '@/lib/anio-nuevo/plano'
-
-export interface DatosAnioNuevo {
-  fiesta: Fiesta
-  reservas: ReservaFiesta[]
-  sectores: SalonFiesta[]
-  mesas: MesaEstado[]
-  elementos: ElementoPlano[]
-  verImportes: boolean
-}
+import { COLOR_PAGO, type DatosAnioNuevo } from '@/lib/anio-nuevo/comun'
 
 export const CLAVE = ['anio-nuevo']
+const COPIA = 'axp-anio-nuevo-copia'
 
-/** Se refresca solo: puede haber dos personas tomando reservas a la vez. */
+/** Datos y, si el servidor no contesta, de cuándo es la copia que se muestra. */
+export type DatosEnPantalla = DatosAnioNuevo & { copiaDe: string | null }
+
+const guardarCopia = (d: DatosAnioNuevo) => {
+  try {
+    localStorage.setItem(COPIA, JSON.stringify({ cuando: new Date().toISOString(), datos: d }))
+  } catch {}
+}
+
+function leerCopia(): DatosEnPantalla | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(COPIA) ?? 'null') as { cuando: string; datos: DatosAnioNuevo } | null
+    return c ? { ...c.datos, copiaDe: c.cuando } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Se refresca solo: puede haber dos personas tomando reservas a la vez. Cada
+ * carga queda guardada en el navegador; si se corta internet o el servidor no
+ * contesta, se sigue viendo (e imprimiendo) la última.
+ */
 export function useAnioNuevo() {
   return useQuery({
     queryKey: CLAVE,
-    queryFn: async () => {
-      const res = await fetch('/api/anio-nuevo')
+    queryFn: async (): Promise<DatosEnPantalla> => {
+      const res = await fetch('/api/anio-nuevo').catch(() => null)
+      if (!res || res.status >= 500) {
+        const copia = leerCopia()
+        if (copia) return copia
+        throw new Error('No se pudieron cargar las reservas. Revisá la conexión.')
+      }
       const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || 'No se pudieron cargar las reservas')
-      return json as DatosAnioNuevo
+      if (res.status === 401 || res.status === 403) {
+        try {
+          localStorage.removeItem(COPIA)
+        } catch {}
+      }
+      if (!res.ok || !json.fiesta) throw new Error(json.error || 'No se pudieron cargar las reservas. Volvé a entrar a AXP.')
+      guardarCopia(json)
+      return { ...json, copiaDe: null }
     },
     staleTime: 0,
+    // Sin esto, sin internet la consulta queda en pausa y nunca usa la copia.
+    networkMode: 'always',
     refetchOnMount: 'always',
     refetchInterval: 30_000,
   })
 }
 
-/** Qué reserva tiene cada mesa. */
-export function reservaPorMesa(reservas: ReservaFiesta[]) {
-  const m = new Map<string, ReservaFiesta>()
-  for (const r of reservas) if (!r.cancelada) for (const x of r.mesas) m.set(x.id, r)
-  return m
-}
-
-const TEXTO_PAGO = { SIN_PAGO: 's/pago', PARCIAL: 'debe', PAGADA: 'paga' } as const
-
-/**
- * Cómo se pinta cada mesa. El estado va también escrito, no sólo en color:
- * el plano se imprime, y muchas veces en blanco y negro.
- */
-export function pintarMesas(porMesa: Map<string, ReservaFiesta>, resaltadas: Set<string> | null) {
-  return (m: MesaEstado) => {
-    const r = porMesa.get(m.id)
-    const c = COLOR_PAGO[r ? r.estadoPago : 'LIBRE']
-    const apagada = resaltadas !== null && !resaltadas.has(m.id)
-    if (!r) return { ...c, lineas: [`${m.capacidad} lug.`], apagada }
-    // El texto va siempre derecho: en una mesa girada el ancho útil es el alto.
-    const util = m.rotacion % 180 === 90 ? m.alto : m.ancho
-    const letras = Math.max(6, Math.floor(util / 7.2))
-    const apellido = r.apellido.length > letras ? `${r.apellido.slice(0, letras - 1)}…` : r.apellido
-    return { ...c, lineas: [apellido, `${r.adultos + r.menores} · ${TEXTO_PAGO[r.estadoPago]}`], apagada }
-  }
+export function AvisoCopia({ copiaDe }: { copiaDe: string | null }) {
+  if (!copiaDe) return null
+  return (
+    <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      Sin conexión con el servidor. Estás viendo la copia de las {new Date(copiaDe).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}: podés
+      consultarla e imprimirla, pero no guardar cambios.
+    </p>
+  )
 }
 
 export function LeyendaPagos() {
@@ -69,6 +76,7 @@ export function LeyendaPagos() {
           {COLOR_PAGO[k].nombre}
         </span>
       ))}
+      <span>★ Eligió la mesa</span>
     </div>
   )
 }

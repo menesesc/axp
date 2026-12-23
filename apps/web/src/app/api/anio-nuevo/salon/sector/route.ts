@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireSeccion } from '@/lib/auth'
 import { SECCION } from '@/lib/permisos'
+import { registrar } from '@/lib/anio-nuevo/actividad'
+import { fiestaDe } from '@/lib/anio-nuevo/db'
 
 export const dynamic = 'force-dynamic'
 
 /** Zoom del plano de un salón de la fiesta. */
 export async function PATCH(request: NextRequest) {
-  const { clienteId, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
   if (error) return error
 
   const b = (await request.json().catch(() => null)) as { id?: string; planoZoom?: number } | null
@@ -20,5 +22,7 @@ export async function PATCH(request: NextRequest) {
      WHERE s.id = ${b.id}::uuid AND f.id = s."fiestaId" AND f."clienteId" = ${clienteId}::uuid
   `
   if (n === 0) return NextResponse.json({ error: 'No existe el sector' }, { status: 404 })
+  const f = await fiestaDe(clienteId!)
+  if (f) await registrar(prisma, { fiestaId: f.id, user, accion: 'PLANO', detalle: `Cambió el zoom de un plano a ${Math.round(acotado * 100)} %` })
   return NextResponse.json({ ok: true, planoZoom: acotado })
 }

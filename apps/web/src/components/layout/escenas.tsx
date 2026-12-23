@@ -17,6 +17,7 @@ export type NombreEscena =
   | 'proveedores'
   | 'items'
   | 'configuracion'
+  | 'brindis'
   | 'generica'
 
 const O = { x: 160, y: 46 }
@@ -694,6 +695,84 @@ function Generica() {
   )
 }
 
+/** Un fuego artificial: rayos que salen del centro, en bucle. */
+function Fuego({ x, y, r, color, demora }: { x: number; y: number; r: number; color: string; demora: number }) {
+  return (
+    <g className="ax-fuego" style={{ animationDelay: `${demora}s` }}>
+      {Array.from({ length: 12 }, (_, i) => {
+        const a = (i / 12) * Math.PI * 2
+        const largo = i % 2 ? r * 0.72 : r
+        const [px, py] = [Math.cos(a), Math.sin(a)]
+        return (
+          <g key={i}>
+            <line x1={x + px * r * 0.3} y1={y + py * r * 0.3} x2={x + px * largo * 0.86} y2={y + py * largo * 0.86} stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx={x + px * largo} cy={y + py * largo} r={i % 2 ? 1.3 : 1.9} fill={color} />
+          </g>
+        )
+      })}
+    </g>
+  )
+}
+
+/** Copa de champagne con burbujas que suben; se inclina para brindar. */
+function Copa({ x, y, giro, demora }: { x: number; y: number; giro: number; demora: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${giro})`}>
+      <ellipse cx="0" cy="0" rx="10" ry="3.6" fill="#d9e8f8" stroke="#a9c7e6" strokeWidth="0.8" />
+      <line x1="0" y1="-1" x2="0" y2="-24" stroke="#a9c7e6" strokeWidth="2" strokeLinecap="round" />
+      <path d="M-8.5 -62 L-7 -36 Q-5 -24 0 -24 Q5 -24 7 -36 L8.5 -62 Z" fill="rgba(222,238,255,0.75)" stroke="#a9c7e6" strokeWidth="1" />
+      <path d="M-7.9 -52 L-7 -36 Q-5 -25.5 0 -25.5 Q5 -25.5 7 -36 L7.9 -52 Z" fill="#fcd34d" />
+      <ellipse cx="0" cy="-52" rx="7.9" ry="2.2" fill="#ffe8b3" />
+      <ellipse cx="0" cy="-62" rx="8.5" ry="2.4" fill="none" stroke="#a9c7e6" strokeWidth="1" />
+      {[-3, 1.5, 4].map((bx, i) => (
+        <circle key={bx} cx={bx} cy={-34} r="1.3" fill="#fff" className="ax-vapor" style={{ animationDelay: `${demora + i * 0.7}s` }} />
+      ))}
+      <path d="M-5.6 -57 L-4.8 -40" stroke="rgba(255,255,255,0.8)" strokeWidth="1.4" strokeLinecap="round" />
+    </g>
+  )
+}
+
+/** Año Nuevo: la mesa servida, el brindis y los fuegos artificiales. */
+function Brindis() {
+  const [cx, cy] = P(65, 65, 36)
+  const platos: Array<[number, number]> = [[42, 65], [88, 65], [65, 42], [65, 88]]
+  return (
+    <>
+      <Plataforma />
+      <Fuego x={78} y={34} r={30} color="#3b9bff" demora={0} />
+      <Fuego x={246} y={42} r={26} color="#f5a524" demora={1.1} />
+      <Fuego x={168} y={10} r={20} color="#ef4444" demora={2} />
+      {/* Mesa redonda con mantel */}
+      <ellipse cx={cx + 6} cy={cy + 48} rx="70" ry="33" fill="rgba(20,60,120,0.2)" filter="url(#axe-blur)" />
+      <path d={`M${cx - 66} ${cy} L${cx - 60} ${cy + 36} Q${cx} ${cy + 72} ${cx + 60} ${cy + 36} L${cx + 66} ${cy} Z`} fill="#d9e4f2" />
+      <path d={`M${cx} ${cy} L${cx} ${cy + 54} Q${cx + 36} ${cy + 52} ${cx + 60} ${cy + 36} L${cx + 66} ${cy} Z`} fill="#c6d6ea" />
+      <ellipse cx={cx} cy={cy} rx="66" ry="33" fill="#fff" stroke="#e2ebf6" strokeWidth="1" />
+      {platos.map(([x, y]) => {
+        const [px, py] = P(x, y, 36)
+        return (
+          <g key={`${x}-${y}`}>
+            <ellipse cx={px} cy={py} rx="13" ry="6.5" fill="#eaf3ff" stroke="#7cc4ff" strokeWidth="1" />
+            <ellipse cx={px} cy={py} rx="7.5" ry="3.6" fill="#fff" stroke="#f0cd92" strokeWidth="0.8" />
+          </g>
+        )
+      })}
+      <g className="ax-flota">
+        <Copa x={cx - 15} y={cy - 4} giro={12} demora={0} />
+        <Copa x={cx + 15} y={cy - 4} giro={-12} demora={0.4} />
+        <circle cx={cx} cy={cy - 72} r="3" fill="#f5a524" className="ax-particula" />
+      </g>
+      <Particulas
+        lista={[
+          [20, 100, 40, '#f5a524', 0],
+          [110, 100, 34, '#3b9bff', 1.1],
+          [124, 40, 60, '#ef4444', 1.9],
+          [16, 40, 60, '#10b981', 0.6],
+        ]}
+      />
+    </>
+  )
+}
+
 const ESCENAS: Record<NombreEscena, () => React.JSX.Element> = {
   inicio: Inicio,
   comprobantes: Comprobantes,
@@ -705,6 +784,7 @@ const ESCENAS: Record<NombreEscena, () => React.JSX.Element> = {
   proveedores: Proveedores,
   items: Items,
   configuracion: Configuracion,
+  brindis: Brindis,
   generica: Generica,
 }
 

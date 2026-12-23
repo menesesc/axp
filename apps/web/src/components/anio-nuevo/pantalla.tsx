@@ -1,14 +1,17 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import Link from 'next/link'
 import type { Route } from 'next'
-import { ChefHat, CircleDollarSign, Loader2, Pencil, Plus, Printer, Search, Users, Wallet, X } from 'lucide-react'
+import { Armchair, ChefHat, CircleDollarSign, History, Loader2, Pencil, Plus, Printer, Search, Share2, Users, WheatOff, X } from 'lucide-react'
 import { DashboardLayout } from '@/components/layout/dashboard-layout'
 import { Header } from '@/components/layout/header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Kpi, pesos } from '@/components/dashboard/inicio'
+import { pesos } from '@/components/dashboard/inicio'
+import { avisarError, enviar } from '@/components/eventos/comunes'
 import { PlanoSalon } from '@/components/pos/plano-salon'
 import { useUser } from '@/hooks/use-user'
 import { SECCION } from '@/lib/permisos'
@@ -19,6 +22,10 @@ import {
   compararMesa,
   fechaDM,
   nombreCompleto,
+  ocupar,
+  otraRestriccion,
+  pintarMesas,
+  porSalon,
   resumir,
   sinPlato,
   textoForma,
@@ -26,7 +33,8 @@ import {
   textoTurno,
   type ReservaFiesta,
 } from '@/lib/anio-nuevo/comun'
-import { LeyendaPagos, pintarMesas, reservaPorMesa, useAnioNuevo } from './datos'
+import { CompartirLink, PanelActividad } from './actividad'
+import { AvisoCopia, CLAVE, LeyendaPagos, useAnioNuevo } from './datos'
 import { FichaReserva } from './ficha'
 
 const FILTROS: Array<{ id: string; texto: string; pasa: (r: ReservaFiesta) => boolean }> = [
@@ -35,8 +43,32 @@ const FILTROS: Array<{ id: string; texto: string; pasa: (r: ReservaFiesta) => bo
   { id: 'pagadas', texto: 'Pagadas', pasa: (r) => !r.cancelada && r.estadoPago === 'PAGADA' },
   { id: 'sin-mesa', texto: 'Sin mesa', pasa: (r) => !r.cancelada && r.mesas.length === 0 },
   { id: 'sin-plato', texto: 'Plato a definir', pasa: (r) => !r.cancelada && sinPlato(r) > 0 },
+  { id: 'restricciones', texto: 'Con restricciones', pasa: (r) => !r.cancelada && !!r.restricciones },
   { id: 'canceladas', texto: 'Canceladas', pasa: (r) => r.cancelada },
 ]
+
+/** Tarjeta de resumen con el detalle en renglones. */
+function Tarjeta({ titulo, valor, icono: Icono, color, lineas }: { titulo: string; valor: string; icono: typeof Users; color: string; lineas: Array<[string, string | number]> }) {
+  return (
+    <div className="ax-card p-4">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-sm text-[var(--sec)]">{titulo}</p>
+        <span className="ax-icono h-8 w-8 shrink-0" style={{ '--c1': color } as React.CSSProperties}>
+          <Icono className="h-4 w-4" />
+        </span>
+      </div>
+      <p className="ax-display ax-num text-[1.6rem] font-semibold leading-none">{valor}</p>
+      <dl className="mt-3 space-y-0.5 text-xs text-slate-600">
+        {lineas.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-2">
+            <dt>{k}</dt>
+            <dd className="ax-num whitespace-nowrap font-semibold text-slate-800">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  )
+}
 
 type Orden = 'mesa' | 'apellido' | 'fecha'
 
@@ -51,7 +83,14 @@ export function PantallaAnioNuevo() {
   const [ficha, setFicha] = useState<{ id: string | null; mesa: string | null } | null>(null)
 
   const reservas = useMemo(() => data?.reservas ?? [], [data])
-  const porMesa = useMemo(() => reservaPorMesa(reservas), [reservas])
+  const ocupadas = useMemo(() => (data ? ocupar(data) : new Map<string, never>()), [data])
+  const salones = useMemo(() => (data ? porSalon(data) : []), [data])
+  const [panel, setPanel] = useState(false)
+  const [compartiendo, setCompartiendo] = useState(false)
+  // Mover una reserva: se eligen las mesas nuevas tocando el plano.
+  const [mudanza, setMudanza] = useState<{ id: string; mesas: string[] } | null>(null)
+  const plano = useRef<HTMLElement>(null)
+  const qc = useQueryClient()
   const total = useMemo(() => resumir(reservas), [reservas])
   const salon = data?.sectores.find((s) => s.id === salonId) ?? data?.sectores[0]
 
@@ -59,7 +98,7 @@ export function PantallaAnioNuevo() {
   const mesasDe = (q: string) => {
     const n = q.trim().replace(/^mesa\s+/i, '').toLowerCase()
     return (data?.mesas ?? []).filter((m) => {
-      const r = porMesa.get(m.id)
+      const r = ocupadas.get(m.id)?.reserva
       return m.nombre.toLowerCase() === n || (r && coincide(r, q))
     })
   }
@@ -87,26 +126,30 @@ export function PantallaAnioNuevo() {
   const abierta = ficha?.id ? reservas.find((r) => r.id === ficha.id) : undefined
   const conImportes = data?.verImportes ?? false
 
+  const seMuda = mudanza ? reservas.find((r) => r.id === mudanza.id) : undefined
+  const mover = useMutation({
+    mutationFn: () => enviar('/api/anio-nuevo/reservas', 'PATCH', { id: mudanza!.id, mover: mudanza!.mesas, forzar: true }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: CLAVE })
+      toast.success('Reserva movida')
+      setMudanza(null)
+    },
+    onError: avisarError,
+  })
+  const confirmarMudanza = () => {
+    if (!seMuda) return
+    if (seMuda.eligioMesa && !window.confirm(`${nombreCompleto(seMuda)} eligió la mesa ${seMuda.mesas.map((m) => m.nombre).join(' + ')}. ¿Moverla igual?`)) return
+    mover.mutate()
+  }
+  const nombreMesa = (id: string) => data?.mesas.find((m) => m.id === id)?.nombre ?? ''
+  const lugaresMudanza = (mudanza?.mesas ?? []).reduce((n, id) => n + (data?.mesas.find((m) => m.id === id)?.capacidad ?? 0), 0)
+
   return (
     <DashboardLayout>
       <div className="space-y-5">
         <Header
           title="Reservas de Año Nuevo"
           description={data ? `Cena del 31 de diciembre. Adultos ${pesos(data.fiesta.precioAdulto)}, menores de 12 ${pesos(data.fiesta.precioMenor)}, bebés sin cargo.` : 'Cena del 31 de diciembre'}
-          actions={
-            <>
-              <Button variant="outline" asChild>
-                <Link href={'/anio-nuevo/imprimir' as Route}>
-                  <Printer className="h-4 w-4" /> Imprimir
-                </Link>
-              </Button>
-              {puede && (
-                <Button onClick={() => setFicha({ id: null, mesa: null })} disabled={!data}>
-                  <Plus className="h-4 w-4" /> Nueva reserva
-                </Button>
-              )}
-            </>
-          }
         />
 
         {isLoading && (
@@ -118,30 +161,54 @@ export function PantallaAnioNuevo() {
 
         {data && (
           <>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi
-                etiqueta="Personas"
+            <AvisoCopia copiaDe={data.copiaDe} />
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+              <Tarjeta
+                titulo="Personas"
                 valor={String(total.adultos + total.menores + total.bebes)}
-                nota={`${total.adultos} adultos, ${total.menores} menores, ${total.bebes} bebés en ${total.reservas} reservas`}
                 icono={Users}
+                color="#3b9bff"
+                lineas={[
+                  ...salones.map((s): [string, string | number] => [s.nombre, s.personas]),
+                  ...(total.sinMesa ? [['Sin mesa', reservas.reduce((n, r) => n + (!r.cancelada && !r.mesas.length ? r.adultos + r.menores + r.bebes : 0), 0)] as [string, number]] : []),
+                  ['Adultos', total.adultos],
+                  ['Menores y bebés', `${total.menores} + ${total.bebes}`],
+                ]}
               />
-              <Kpi etiqueta="Platos" valor={`${total.salmon} / ${total.cordero}`} nota={`Salmón / cordero. ${total.aDefinir} a definir`} icono={ChefHat} tono="ambar" />
-              {conImportes ? (
-                <>
-                  <Kpi etiqueta="Cobrado" valor={pesos(total.pagado)} nota={`de ${pesos(total.total)}`} icono={Wallet} tono="verde" />
-                  <Kpi etiqueta="Adeudado" valor={pesos(total.saldo)} nota={`${total.pagadas} de ${total.reservas} reservas pagadas`} icono={CircleDollarSign} tono="rojo" />
-                </>
-              ) : (
-                <Kpi etiqueta="Pagadas" valor={`${total.pagadas} de ${total.reservas}`} icono={Wallet} tono="verde" />
-              )}
+              <Tarjeta
+                titulo="Mesas libres"
+                valor={String(salones.reduce((n, s) => n + s.mesasLibres, 0))}
+                icono={Armchair}
+                color="#10b981"
+                lineas={[
+                  ['Lugares disponibles', salones.reduce((n, s) => n + s.lugaresLibres, 0)],
+                  ...salones.map((s): [string, string] => [s.nombre, `${s.mesasLibres} (${s.lugaresLibres} lug.)`]),
+                ]}
+              />
+              <Tarjeta titulo="Platos elegidos" valor={String(total.salmon + total.cordero)} icono={ChefHat} color="#f5a524" lineas={[['Salmón', total.salmon], ['Cordero', total.cordero], ['A definir', total.aDefinir]]} />
+              <Tarjeta
+                titulo="Restricciones"
+                valor={String(total.restricciones.reduce((n, x) => n + x.cantidad, 0))}
+                icono={WheatOff}
+                color="#a855f7"
+                lineas={[
+                  ['Vegetarianos', total.restricciones[0]!.cantidad],
+                  ['Celíacos', total.restricciones[1]!.cantidad],
+                  ['Veganos', total.restricciones[2]!.cantidad],
+                  ['Reservas con otra', reservas.filter((r) => !r.cancelada && otraRestriccion(r.restricciones)).length],
+                ]}
+              />
+              <Tarjeta
+                titulo="Adeudado"
+                valor={conImportes ? pesos(total.saldo) : String(total.reservas - total.pagadas)}
+                icono={CircleDollarSign}
+                color="#ef4444"
+                lineas={[['Reservas con deuda', total.reservas - total.pagadas], ['Reservas pagadas', total.pagadas]]}
+              />
             </div>
-            {total.restricciones.some((x) => x.cantidad > 0) && (
-              <p className="text-sm text-slate-600">
-                Restricciones: {total.restricciones.filter((x) => x.cantidad).map((x) => `${x.cantidad} ${x.texto}${x.cantidad > 1 ? 's' : ''}`).join(', ')}
-              </p>
-            )}
 
-            <div className="relative max-w-md">
+            <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-80">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input value={busqueda} onChange={(e) => buscar(e.target.value)} placeholder="Buscar por mesa, apellido o nombre" aria-label="Buscar reserva" className="px-9" />
               {busqueda && (
@@ -150,12 +217,47 @@ export function PantallaAnioNuevo() {
                 </button>
               )}
             </div>
+              {puede && (
+                <Button onClick={() => setFicha({ id: null, mesa: null })}>
+                  <Plus className="h-4 w-4" /> Nueva reserva
+                </Button>
+              )}
+              <Button variant="outline" asChild>
+                <Link href={'/anio-nuevo/imprimir' as Route}>
+                  <Printer className="h-4 w-4" /> Imprimir
+                </Link>
+              </Button>
+              {conImportes && (
+                <Button variant="outline" onClick={() => setCompartiendo(true)}>
+                  <Share2 className="h-4 w-4" /> Compartir link
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => setPanel(true)}>
+                <History className="h-4 w-4" /> Actividad
+              </Button>
+            </div>
 
-            <section className="ax-card p-4">
+            <section ref={plano} className="ax-card scroll-mt-20 p-4">
+              {mudanza && seMuda && (
+                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm text-white">
+                  <p className="min-w-0 flex-1">
+                    <b>{nombreCompleto(seMuda)}</b>, {seMuda.adultos + seMuda.menores} personas{seMuda.mesas.length ? `, mesa ${seMuda.mesas.map((m) => m.nombre).join(' + ')}` : ''}
+                    {seMuda.eligioMesa && ' ★ eligió mesa'}.{' '}
+                    {mudanza.mesas.length
+                      ? `Va a la ${mudanza.mesas.map(nombreMesa).join(' + ')} (${lugaresMudanza} lugares${lugaresMudanza < seMuda.adultos + seMuda.menores ? ', no alcanzan' : ''}).`
+                      : 'Tocá en el plano la mesa libre a la que va. Pueden ser varias.'}
+                  </p>
+                  <Button size="sm" variant="ghost" className="text-white hover:bg-white/10 hover:text-white" onClick={() => setMudanza(null)}>
+                    Dejar como estaba
+                  </Button>
+                  <Button size="sm" disabled={!mudanza.mesas.length || mover.isPending} onClick={confirmarMudanza}>
+                    {mover.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Mover
+                  </Button>
+                </div>
+              )}
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 {data.sectores.map((s) => {
-                  const mesas = data.mesas.filter((m) => m.sectorId === s.id)
-                  const tomadas = mesas.filter((m) => porMesa.has(m.id)).length
+                  const x = salones.find((y) => y.id === s.id)!
                   return (
                     <button
                       key={s.id}
@@ -164,7 +266,7 @@ export function PantallaAnioNuevo() {
                       aria-pressed={s.id === salon?.id}
                       className={cn('h-10 rounded-lg px-3 text-sm font-semibold', s.id === salon?.id ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200')}
                     >
-                      {s.nombre} <span className="font-normal opacity-60">{tomadas} de {mesas.length}</span>
+                      {s.nombre} <span className="font-normal opacity-60">{x.mesasLibres} libres, {x.lugaresLibres} lugares</span>
                     </button>
                   )
                 })}
@@ -176,14 +278,20 @@ export function PantallaAnioNuevo() {
                   </Button>
                 )}
               </div>
-              <div className="mx-auto aspect-[10/7] w-full max-w-5xl overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="mx-auto aspect-[10/7] w-full overflow-hidden rounded-xl border border-slate-200 bg-white">
                 <PlanoSalon
                   mesas={data.mesas.filter((m) => m.sectorId === salon?.id && m.x != null)}
                   elementos={data.elementos.filter((e) => e.sectorId === salon?.id)}
                   zoom={salon?.planoZoom ?? 1}
-                  pintar={pintarMesas(porMesa, halladas ? new Set(halladas.map((m) => m.id)) : null)}
+                  seleccion={mudanza?.mesas ?? null}
+                  pintar={pintarMesas(ocupadas, halladas ? new Set(halladas.map((m) => m.id)) : null)}
                   onTocarMesa={(m) => {
-                    const r = porMesa.get(m.id)
+                    const r = ocupadas.get(m.id)?.reserva
+                    if (mudanza) {
+                      if (r && r.id !== mudanza.id) return void toast.error(`La mesa ${m.nombre} ya es de ${nombreCompleto(r)}`)
+                      setMudanza({ ...mudanza, mesas: mudanza.mesas.includes(m.id) ? mudanza.mesas.filter((x) => x !== m.id) : [...mudanza.mesas, m.id] })
+                      return
+                    }
                     if (r) setFicha({ id: r.id, mesa: null })
                     else if (puede) setFicha({ id: null, mesa: m.id })
                   }}
@@ -245,7 +353,7 @@ export function PantallaAnioNuevo() {
                               title={COLOR_PAGO[r.estadoPago].nombre}
                               style={{ background: COLOR_PAGO[r.estadoPago].relleno, borderColor: COLOR_PAGO[r.estadoPago].borde, color: COLOR_PAGO[r.estadoPago].texto }}
                             >
-                              {r.mesas.map((m) => m.nombre).join(' + ')}
+                              {r.mesas.map((m) => m.nombre).join(' + ')}{r.eligioMesa && <span title="Eligió la mesa"> ★</span>}
                             </span>
                           ) : (
                             <span className="text-xs text-slate-400">{r.cancelada ? 'Cancelada' : 'Sin mesa'}</span>
@@ -292,8 +400,17 @@ export function PantallaAnioNuevo() {
       </div>
 
       {data && ficha && (!ficha.id || abierta) && (
-        <FichaReserva key={ficha.id ?? `nueva-${ficha.mesa}`} datos={data} reserva={abierta ?? null} mesaInicial={ficha.mesa} onCerrar={() => setFicha(null)} />
+        <FichaReserva key={ficha.id ?? `nueva-${ficha.mesa}`} datos={data} reserva={abierta ?? null} mesaInicial={ficha.mesa} onCerrar={() => setFicha(null)}
+          onMover={() => {
+            setMudanza({ id: ficha.id!, mesas: [] })
+            setBusqueda('')
+            setFicha(null)
+            setTimeout(() => plano.current?.scrollIntoView({ behavior: 'smooth' }), 350)
+          }}
+        />
       )}
+      {compartiendo && <CompartirLink puede={puede} onCerrar={() => setCompartiendo(false)} />}
+      {panel && <PanelActividad puede={puede} conImportes={conImportes} onCerrar={() => setPanel(false)} />}
     </DashboardLayout>
   )
 }

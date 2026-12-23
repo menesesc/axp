@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { esFecha, entero, esUuid, numero, texto, type Tx } from '@/lib/eventos/db'
-import { FORMAS_PAGO, TURNOS, estadoPago, type Fiesta, type ReservaFiesta } from './comun'
+import { FORMAS_PAGO, TURNOS, estadoPago, fechaDM, mayusculas, textoForma, textoTurno, type Fiesta, type ReservaFiesta } from './comun'
 
 /**
  * Acceso a las tablas de Año Nuevo, con SQL crudo como el resto de eventos:
@@ -29,7 +29,8 @@ export async function reservasDe(fiestaId: string, verImportes: boolean): Promis
            r.contacto, r.restricciones, r.observaciones,
            to_char(r."fechaReserva", 'YYYY-MM-DD') AS "fechaReserva",
            r."precioAdulto"::float8 AS "precioAdulto", r."precioMenor"::float8 AS "precioMenor",
-           r."canceladaAt" IS NOT NULL AS cancelada, r."creadaPor", r."modificadaPor",
+           r."canceladaAt" IS NOT NULL AS cancelada, r."eligioMesa",
+           round(extract(epoch FROM r."updatedAt") * 1000)::float8 AS version, r."creadaPor", r."modificadaPor",
            COALESCE((SELECT json_agg(json_build_object('id', m.id, 'nombre', m.nombre, 'salonId', m."salonId") ORDER BY length(m.nombre), m.nombre)
                        FROM fiesta_reserva_mesas rm JOIN fiesta_mesas m ON m.id = rm."mesaId"
                       WHERE rm."reservaId" = r.id), '[]') AS mesas,
@@ -68,6 +69,7 @@ export interface DatosReservaFiesta {
   restricciones: string | null
   observaciones: string | null
   fechaReserva: string
+  eligioMesa: boolean
   mesaIds: string[]
 }
 
@@ -76,8 +78,8 @@ export function leerReserva(b: Record<string, unknown>): { datos: DatosReservaFi
   if (!apellido) return { error: 'Poné el apellido' }
   if (!esFecha(b.fechaReserva)) return { error: 'La fecha de la reserva no es válida' }
   const d: DatosReservaFiesta = {
-    apellido,
-    nombre: texto(b.nombre, 100),
+    apellido: mayusculas(apellido),
+    nombre: mayusculas(texto(b.nombre, 100) ?? '') || null,
     adultos: entero(b.adultos),
     menores: entero(b.menores),
     bebes: entero(b.bebes),
@@ -87,6 +89,7 @@ export function leerReserva(b: Record<string, unknown>): { datos: DatosReservaFi
     restricciones: texto(b.restricciones, 2000),
     observaciones: texto(b.observaciones, 2000),
     fechaReserva: b.fechaReserva,
+    eligioMesa: b.eligioMesa === true,
     mesaIds: Array.isArray(b.mesaIds) ? [...new Set(b.mesaIds.filter(esUuid))] : [],
   }
   if (d.adultos + d.menores === 0) return { error: 'Cargá cuántas personas son' }
@@ -111,6 +114,9 @@ export function leerPago(b: Record<string, unknown> | null): { datos: DatosPago 
   if (!TURNOS.some((t) => t.valor === b.turno)) return { error: 'Elegí el turno del pago' }
   return { datos: { fecha: b.fecha, importe, forma: b.forma as string, turno: b.turno as string, nota: texto(b.nota, 200) } }
 }
+
+export const textoPago = (p: { fecha: string; importe: number; forma: string; turno: string }) =>
+  `$ ${Math.round(p.importe).toLocaleString('es-AR')} del ${fechaDM(p.fecha)}, ${textoForma(p.forma)}, ${textoTurno(p.turno).toLowerCase()}`
 
 export const insertarPago = (tx: Tx, reservaId: string, p: DatosPago, por: string) => tx.$executeRaw`
   INSERT INTO fiesta_pagos ("reservaId", fecha, importe, forma, turno, nota, "cargadoPor")

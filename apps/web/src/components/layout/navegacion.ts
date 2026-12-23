@@ -114,11 +114,9 @@ export const MENU: Modulo[][] = [
       id: 'eventos',
       nombre: 'Año Nuevo',
       icono: PartyPopper,
-      escena: 'generica',
-      subs: [
-        { nombre: 'Reservas', href: '/anio-nuevo' },
-        { nombre: 'Editar plano', href: '/anio-nuevo/plano' },
-      ],
+      escena: 'brindis',
+      // Una sola pantalla: sin pestañas, así el plano tiene más lugar.
+      subs: [{ nombre: 'Reservas', href: '/anio-nuevo' }],
       prefijos: ['/anio-nuevo/', '/eventos'],
     },
   ],

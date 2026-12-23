@@ -8,8 +8,8 @@ import { Button } from '@/components/ui/button'
 import { pesos } from '@/components/dashboard/inicio'
 import { PlanoSalon } from '@/components/pos/plano-salon'
 import { cn } from '@/lib/utils'
-import { compararMesa, fechaDM, hoyAR, nombreCompleto, resumir, textoForma, textoPlatos, textoTurno } from '@/lib/anio-nuevo/comun'
-import { LeyendaPagos, pintarMesas, reservaPorMesa, useAnioNuevo } from './datos'
+import { compararMesa, fechaDM, hoyAR, nombreCompleto, ocupar, pintarMesas, platosCorto, porSalon, resumir, textoForma, textoTurno } from '@/lib/anio-nuevo/comun'
+import { AvisoCopia, LeyendaPagos, useAnioNuevo } from './datos'
 
 /**
  * Las hojas para imprimir en A4 apaisado: la planilla (las páginas que hagan
@@ -25,8 +25,8 @@ export function ImprimirAnioNuevo() {
   if (!data) return <p className="p-10 text-center text-sm text-slate-500">{error ? error.message : 'Preparando las hojas…'}</p>
 
   const conImportes = data.verImportes && importes
-  const porMesa = reservaPorMesa(data.reservas)
-  const pintar = pintarMesas(porMesa, null)
+  const pintar = pintarMesas(ocupar(data), null)
+  const salones = porSalon(data)
   const t = resumir(data.reservas)
   const filas = data.reservas
     .filter((r) => !r.cancelada)
@@ -89,6 +89,10 @@ export function ImprimirAnioNuevo() {
         </div>
       </div>
 
+      <div className="no-print mx-auto mt-4 max-w-[281mm]">
+        <AvisoCopia copiaDe={data.copiaDe} />
+      </div>
+
       {que !== 'planos' && (
         <section className="hoja mx-auto mt-6 bg-white p-[8mm] shadow print:mt-0">
           {titulo('Planilla de reservas')}
@@ -112,7 +116,7 @@ export function ImprimirAnioNuevo() {
             <tbody>
               {filas.map((r) => (
                 <tr key={r.id}>
-                  <td className="text-xs font-bold">{r.mesas.map((m) => m.nombre).join(' + ')}</td>
+                  <td className="text-xs font-bold">{r.mesas.map((m) => m.nombre).join(' + ')}{r.eligioMesa && ' ★'}</td>
                   <td>
                     <b>{nombreCompleto(r)}</b>
                     {r.observaciones && <p>{r.observaciones}</p>}
@@ -120,7 +124,7 @@ export function ImprimirAnioNuevo() {
                   <td className="text-right">{r.adultos}</td>
                   <td className="text-right">{r.menores || ''}</td>
                   <td className="text-right">{r.bebes || ''}</td>
-                  <td>{textoPlatos(r)}</td>
+                  <td>{platosCorto(r)}</td>
                   <td className="max-w-[38mm] whitespace-pre-line break-words">{r.restricciones}</td>
                   <td className="max-w-[42mm] whitespace-pre-line break-words">{r.contacto}</td>
                   <td>{fechaDM(r.fechaReserva)}</td>
@@ -145,14 +149,14 @@ export function ImprimirAnioNuevo() {
                 <td className="text-right">{t.adultos}</td>
                 <td className="text-right">{t.menores}</td>
                 <td className="text-right">{t.bebes}</td>
-                <td>{t.salmon} salmón · {t.cordero} cordero · {t.aDefinir} a definir</td>
+                <td>{t.salmon} SAL · {t.cordero} CORD · {t.aDefinir} a definir</td>
                 <td colSpan={3}>{t.restricciones.filter((x) => x.cantidad).map((x) => `${x.cantidad} ${x.texto}`).join(' · ')}</td>
-                {conImportes && <td>Cobrado {pesos(t.pagado)}</td>}
-                {conImportes && <td className="whitespace-nowrap text-right">{pesos(t.total)}</td>}
+                {conImportes && <td colSpan={2} />}
                 <td className="whitespace-nowrap text-right">{conImportes ? pesos(t.saldo) : `${t.pagadas} pagadas`}</td>
               </tr>
             </tbody>
           </table>
+          <p className="mt-1 text-[10px] text-slate-500">★ Eligió la mesa: no mover sin consultarle.</p>
         </section>
       )}
 
@@ -160,7 +164,14 @@ export function ImprimirAnioNuevo() {
         data.sectores.map((s) => (
           <section key={s.id} className="hoja mx-auto mt-6 bg-white p-[8mm] shadow print:mt-0">
             {titulo(s.nombre)}
-            <LeyendaPagos />
+            <div className="flex items-center justify-between">
+              <LeyendaPagos />
+              {salones.filter((x) => x.id === s.id).map((x) => (
+                <p key={x.id} className="text-xs font-semibold">
+                  {x.personas} personas · {x.mesasLibres} mesas libres, {x.lugaresLibres} lugares
+                </p>
+              ))}
+            </div>
             <div className="plano mt-2 h-[168mm] w-full overflow-hidden border border-slate-300">
               <PlanoSalon
                 mesas={data.mesas.filter((m) => m.sectorId === s.id && m.x != null)}

@@ -51,6 +51,9 @@ export async function updateSession(request: NextRequest) {
     publicPaths.has(pathname) ||
     pathname.startsWith('/demo/') ||
     pathname === '/api/lead' ||
+    // Estado del salón por link secreto, sólo lectura (valida su propio token)
+    pathname.startsWith('/salon/') ||
+    pathname === '/api/salon-publico' ||
     // Webhooks y jobs server-to-server (validan su propio token, no sesión)
     pathname === '/api/email/inbound' ||
     pathname === '/api/jobs/sales-reports/tick' ||

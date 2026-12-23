@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Loader2, Minus, Plus, X } from 'lucide-react'
+import { ArrowRightLeft, Loader2, Minus, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -18,15 +18,19 @@ import {
   TURNOS,
   fechaDM,
   hoyAR,
+  mayusculas,
   nombreCompleto,
+  ocupar,
   sinPlato,
   sumarRestriccion,
   textoForma,
   textoTurno,
   turnoActual,
+  type DatosAnioNuevo,
   type ReservaFiesta,
 } from '@/lib/anio-nuevo/comun'
-import { CLAVE, reservaPorMesa, type DatosAnioNuevo } from './datos'
+import { Historial } from './actividad'
+import { CLAVE } from './datos'
 
 function Contador({ etiqueta, nota, valor, onChange, disabled }: { etiqueta: string; nota?: string | undefined; valor: number; onChange: (n: number) => void; disabled: boolean }) {
   const boton = 'grid h-10 w-9 shrink-0 place-items-center text-slate-500 hover:text-slate-900 disabled:opacity-30'
@@ -63,17 +67,22 @@ export function FichaReserva({
   reserva: r,
   mesaInicial,
   onCerrar,
+  onMover,
 }: {
   datos: DatosAnioNuevo
   reserva: ReservaFiesta | null
   mesaInicial: string | null
   onCerrar: () => void
+  /** Pasa a elegir la mesa nueva tocando el plano. */
+  onMover: () => void
 }) {
   const { canEdit } = useUser()
   const puede = canEdit(SECCION.EVENTOS_RESERVAS) && !r?.cancelada
   const cobra = canEdit(SECCION.EVENTOS_COBROS) && !r?.cancelada
   const qc = useQueryClient()
 
+  // La versión que se abrió: si otra persona guarda en el medio, el servidor avisa.
+  const [version] = useState(r?.version)
   const [f, setF] = useState(() => ({
     apellido: r?.apellido ?? '',
     nombre: r?.nombre ?? '',
@@ -86,6 +95,7 @@ export function FichaReserva({
     restricciones: r?.restricciones ?? '',
     observaciones: r?.observaciones ?? '',
     fechaReserva: r?.fechaReserva ?? hoyAR(),
+    eligioMesa: r?.eligioMesa ?? false,
     mesaIds: r ? r.mesas.map((m) => m.id) : mesaInicial ? [mesaInicial] : [],
   }))
   const [tocado, setTocado] = useState(false)
@@ -96,7 +106,7 @@ export function FichaReserva({
   const [pago, setPago] = useState(pagoVacio)
   const ponerPago = (c: Partial<typeof pago>) => setPago((x) => ({ ...x, ...c }))
 
-  const ocupadas = reservaPorMesa(datos.reservas)
+  const ocupadas = ocupar(datos)
   const elegidas = f.mesaIds.flatMap((id) => datos.mesas.find((m) => m.id === id) ?? [])
   const lugares = elegidas.reduce((s, m) => s + m.capacidad, 0)
   const personas = f.adultos + f.menores
@@ -110,7 +120,7 @@ export function FichaReserva({
 
   const guardar = useMutation({
     mutationFn: () => {
-      if (r) return enviar('/api/anio-nuevo/reservas', 'PATCH', { id: r.id, ...f })
+      if (r) return enviar('/api/anio-nuevo/reservas', 'PATCH', { id: r.id, version, ...f })
       return enviar('/api/anio-nuevo/reservas', 'POST', { ...f, pagos: pago.importe.trim() ? [pago] : [] })
     },
     onSuccess: async () => {
@@ -159,6 +169,8 @@ export function FichaReserva({
     if (!puede || ocupado) return
     // Un importe escrito y no registrado se perdería sin que nadie lo note.
     if (r && pago.importe.trim()) return void toast.error('Tenés un pago sin registrar: tocá "Registrar pago" o borrá el importe')
+    const cambioMesa = r && [...f.mesaIds].sort().join() !== r.mesas.map((m) => m.id).sort().join()
+    if (cambioMesa && r.eligioMesa && !window.confirm(`${nombreCompleto(r)} eligió la mesa ${r.mesas.map((m) => m.nombre).join(' + ')}. ¿Cambiarla igual?`)) return
     guardar.mutate()
   }
 
@@ -180,10 +192,10 @@ export function FichaReserva({
           <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
             <div className="grid grid-cols-2 gap-3">
               <Campo etiqueta="Apellido">
-                <Input value={f.apellido} disabled={!puede} autoFocus={!r} maxLength={100} onChange={(e) => poner({ apellido: e.target.value })} />
+                <Input value={f.apellido} disabled={!puede} autoFocus={!r} maxLength={100} onChange={(e) => poner({ apellido: mayusculas(e.target.value) })} />
               </Campo>
               <Campo etiqueta="Nombre">
-                <Input value={f.nombre} disabled={!puede} maxLength={100} onChange={(e) => poner({ nombre: e.target.value })} />
+                <Input value={f.nombre} disabled={!puede} maxLength={100} onChange={(e) => poner({ nombre: mayusculas(e.target.value) })} />
               </Campo>
             </div>
 
@@ -217,7 +229,7 @@ export function FichaReserva({
                     {datos.sectores.map((s) => (
                       <optgroup key={s.id} label={s.nombre}>
                         {datos.mesas
-                          .filter((m) => m.sectorId === s.id && !f.mesaIds.includes(m.id) && (!ocupadas.has(m.id) || ocupadas.get(m.id)!.id === r?.id))
+                          .filter((m) => m.sectorId === s.id && !f.mesaIds.includes(m.id) && (!ocupadas.has(m.id) || ocupadas.get(m.id)!.reserva.id === r?.id))
                           .map((m) => (
                             <option key={m.id} value={m.id}>
                               Mesa {m.nombre} ({m.capacidad} lugares)
@@ -231,6 +243,26 @@ export function FichaReserva({
               {elegidas.length > 0 && lugares < personas && (
                 <p className="mt-1 text-xs text-amber-700">Son {personas} y {elegidas.length === 1 ? 'la mesa tiene' : 'las mesas suman'} {lugares} lugares.</p>
               )}
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input type="checkbox" checked={f.eligioMesa} disabled={!puede} onChange={(e) => poner({ eligioMesa: e.target.checked })} className="h-4 w-4 accent-slate-900" />
+                  Eligió mesa
+                  <span className="text-xs text-slate-400">No mover sin consultarle</span>
+                </label>
+                {r && puede && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      if ((tocado || pago.importe.trim()) && !window.confirm('Hay datos sin guardar. ¿Seguir sin guardarlos?')) return
+                      onMover()
+                    }}
+                  >
+                    <ArrowRightLeft className="h-4 w-4" /> {r.mesas.length ? 'Mover a otra mesa' : 'Elegir en el plano'}
+                  </Button>
+                )}
+              </div>
             </div>
 
             <div>
@@ -338,6 +370,8 @@ export function FichaReserva({
                 </div>
               )}
             </section>
+
+            {r && <Historial reservaId={r.id} />}
 
             {r && canEdit(SECCION.EVENTOS_RESERVAS) && (
               <button

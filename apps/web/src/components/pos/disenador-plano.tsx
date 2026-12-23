@@ -32,15 +32,16 @@ import { ArrowLeft, Copy, LayoutGrid, Loader2, Maximize2, Plus, RotateCw, Save, 
  * eso vive en Configuración y no en la pantalla de venta: lo último que se
  * quiere es que alguien mueva una mesa de lugar con el salón lleno.
  *
- * Arrastrar y soltar, con la grilla de 25 para que nada quede torcido por un
- * píxel. Se diseña sobre un borrador que se ve al instante y se guarda todo
+ * Arrastrar y soltar, de a 5 (con las flechas, de a 1). La grilla de 25 es
+ * sólo una guía. Se diseña sobre un borrador que se ve al instante y se guarda todo
  * junto con un botón; si quedan cambios sin guardar, avisa antes de salir.
  *
  * Lo usan el POS y la cena de Año Nuevo, cada uno con sus propias mesas: las
  * rutas de los dos tienen el mismo contrato.
  */
 
-const PASO = 25
+/** Fino, para poder arrimar una mesa a la pared o a otra. */
+const PASO = 5
 const redondear = (n: number) => Math.round(n / PASO) * PASO
 
 type Pieza = { id: string; tipo: 'mesa' | 'elemento' }
@@ -523,7 +524,7 @@ export function DisenadorPlano({
         setSel([])
       } else if (e.key.startsWith('Arrow') && sel.length) {
         e.preventDefault()
-        const paso = e.shiftKey ? PASO * 4 : PASO
+        const paso = e.shiftKey ? 10 : 1
         const d = { ArrowLeft: [-paso, 0], ArrowRight: [paso, 0], ArrowUp: [0, -paso], ArrowDown: [0, paso] }[e.key] ?? [0, 0]
         moverPiezas(
           sel.flatMap((p) => {
@@ -637,21 +638,6 @@ export function DisenadorPlano({
           <Header
             title={titulo}
             description={descripcion}
-            actions={
-              puedeEditar ? (
-                <>
-                  <Button onClick={guardar} disabled={nCambios === 0 || guardando}>
-                    {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                    {guardando ? 'Guardando…' : nCambios ? `Guardar ${nCambios} ${nCambios === 1 ? 'cambio' : 'cambios'}` : 'Guardado'}
-                  </Button>
-                  {nCambios > 0 && !guardando && (
-                    <Button variant="ghost" onClick={descartar}>
-                      <Undo2 className="h-4 w-4" /> Descartar
-                    </Button>
-                  )}
-                </>
-              ) : undefined
-            }
           />
         </div>
 
@@ -739,7 +725,7 @@ export function DisenadorPlano({
         </div>
 
         {puedeEditar && (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-2">
+          <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2">
             <Button size="sm" onClick={agregarMesa} className="gap-1.5">
               <Plus className="h-4 w-4" /> Mesa
             </Button>
@@ -758,6 +744,18 @@ export function DisenadorPlano({
                 <span>{t.icono}</span> {t.nombre}
               </button>
             ))}
+            {/* Pegado al plano y siempre a la vista: es lo que se toca al terminar cada ajuste. */}
+            <div className="ml-auto flex items-center gap-2">
+              {nCambios > 0 && !guardando && (
+                <Button size="sm" variant="ghost" onClick={descartar}>
+                  <Undo2 className="h-4 w-4" /> Descartar
+                </Button>
+              )}
+              <Button size="sm" onClick={guardar} disabled={nCambios === 0 || guardando}>
+                {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {guardando ? 'Guardando…' : nCambios ? `Guardar ${nCambios} ${nCambios === 1 ? 'cambio' : 'cambios'}` : 'Guardado'}
+              </Button>
+            </div>
           </div>
         )}
 
@@ -837,7 +835,7 @@ export function DisenadorPlano({
                   <li><b>Shift</b> o <b>⌘/Ctrl</b> + clic: sumar o sacar de la selección</li>
                   <li><b>⌘/Ctrl + C</b> y <b>⌘/Ctrl + V</b>: copiar y pegar al lado</li>
                   <li><b>⌘/Ctrl + D</b>: duplicar · <b>⌘/Ctrl + A</b>: todo</li>
-                  <li><b>Flechas</b>: mover (con Shift, más) · <b>Supr</b>: sacar</li>
+                  <li><b>Flechas</b>: ajuste fino (con Shift, más rápido) · <b>Supr</b>: sacar</li>
                 </ul>
               </div>
             )}
@@ -962,7 +960,7 @@ export function DisenadorPlano({
                   />
                 </label>
 
-                <Tamano ancho={elemSel.ancho} alto={elemSel.alto} onCambiar={(ancho, alto) => editarElem(elemSel.id, { ancho, alto })} />
+                <Tamano min={4} ancho={elemSel.ancho} alto={elemSel.alto} onCambiar={(ancho, alto) => editarElem(elemSel.id, { ancho, alto })} />
 
                 <div className="flex gap-2">
                   <Button
@@ -989,43 +987,54 @@ export function DisenadorPlano({
   )
 }
 
-/** Ancho y alto por pasos: nadie quiere tipear píxeles. */
+/** Ancho y alto: por pasos de 5 o escribiendo la medida. */
 function Tamano({
   ancho,
   alto,
+  min = 25,
   onCambiar,
 }: {
   ancho: number
   alto: number
+  min?: number
   onCambiar: (ancho: number, alto: number) => void
 }) {
-  const paso = (campo: 'ancho' | 'alto', delta: number) => {
-    const a = campo === 'ancho' ? Math.max(25, ancho + delta) : ancho
-    const b = campo === 'alto' ? Math.max(25, alto + delta) : alto
-    onCambiar(a, b)
+  const poner = (campo: 'ancho' | 'alto', v: number) => {
+    const n = Math.min(2000, Math.max(min, Math.round(v)))
+    onCambiar(campo === 'ancho' ? n : ancho, campo === 'alto' ? n : alto)
   }
   return (
     <div className="grid grid-cols-2 gap-2">
-      {(['ancho', 'alto'] as const).map((campo) => (
-        <div key={campo}>
-          <span className="mb-1 block text-xs capitalize text-slate-500">{campo}</span>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => paso(campo, -25)}
-              className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold text-slate-600"
-            >
-              −
-            </button>
-            <span className="flex-1 text-center text-sm tabular-nums">{campo === 'ancho' ? ancho : alto}</span>
-            <button
-              onClick={() => paso(campo, 25)}
-              className="h-9 w-9 rounded-lg bg-slate-100 text-lg font-bold text-slate-600"
-            >
-              +
-            </button>
+      {(['ancho', 'alto'] as const).map((campo) => {
+        const valor = campo === 'ancho' ? ancho : alto
+        return (
+          <div key={campo}>
+            <span className="mb-1 block text-xs capitalize text-slate-500">{campo}</span>
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => poner(campo, valor - PASO)} aria-label={`Achicar ${campo}`} className="h-9 w-8 shrink-0 rounded-lg bg-slate-100 text-lg font-bold text-slate-600">
+                −
+              </button>
+              <input
+                key={valor}
+                defaultValue={valor}
+                inputMode="numeric"
+                aria-label={campo}
+                onFocus={(e) => e.target.select()}
+                onBlur={(e) => {
+                  const n = Number(e.target.value)
+                  if (n > 0 && n !== valor) poner(campo, n)
+                  else e.target.value = String(valor)
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                className="h-9 w-full min-w-0 rounded-lg bg-transparent text-center text-sm tabular-nums outline-none focus:bg-slate-50"
+              />
+              <button type="button" onClick={() => poner(campo, valor + PASO)} aria-label={`Agrandar ${campo}`} className="h-9 w-8 shrink-0 rounded-lg bg-slate-100 text-lg font-bold text-slate-600">
+                +
+              </button>
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

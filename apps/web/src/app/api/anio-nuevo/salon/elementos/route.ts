@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireSeccion } from '@/lib/auth'
 import { SECCION } from '@/lib/permisos'
+import { registrar } from '@/lib/anio-nuevo/actividad'
+import { fiestaDe } from '@/lib/anio-nuevo/db'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,8 +27,14 @@ interface Cuerpo {
   color?: string | null
 }
 
+/** Son adornos del plano: alcanza con saber quién los tocó. */
+async function anotar(clienteId: string, user: Parameters<typeof registrar>[1]['user'], detalle: string) {
+  const f = await fiestaDe(clienteId)
+  if (f) await registrar(prisma, { fiestaId: f.id, user, accion: 'PLANO', detalle })
+}
+
 export async function POST(request: NextRequest) {
-  const { clienteId, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
   if (error) return error
 
   const b = (await request.json().catch(() => null)) as Cuerpo | null
@@ -43,11 +51,12 @@ export async function POST(request: NextRequest) {
     RETURNING id
   `
   if (!e) return NextResponse.json({ error: 'No existe el salón' }, { status: 404 })
+  await anotar(clienteId!, user, `Agregó un elemento al plano: ${b.etiqueta || b.tipo}`)
   return NextResponse.json({ id: e.id })
 }
 
 export async function PATCH(request: NextRequest) {
-  const { clienteId, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
   if (error) return error
 
   const body = (await request.json().catch(() => null)) as (Cuerpo & { elementos?: Cuerpo[] }) | null
@@ -87,12 +96,13 @@ export async function PATCH(request: NextRequest) {
     console.error('[anio-nuevo/salon/elementos PATCH]', msg)
     return NextResponse.json({ error: `No se pudo guardar el plano: ${msg.slice(0, 160)}` }, { status: 500 })
   }
+  await anotar(clienteId!, user, `Cambió ${filas.length} ${filas.length === 1 ? 'elemento' : 'elementos'} del plano`)
   return NextResponse.json({ ok: true })
 }
 
 /** Acá sí se borra: un elemento del plano no tiene histórico que cuidar. */
 export async function DELETE(request: NextRequest) {
-  const { clienteId, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
   if (error) return error
 
   const id = request.nextUrl.searchParams.get('id')
@@ -102,5 +112,6 @@ export async function DELETE(request: NextRequest) {
     DELETE FROM fiesta_elementos e USING fiesta_salones s, fiestas f
      WHERE e.id = ${id}::uuid AND s.id = e."salonId" AND f.id = s."fiestaId" AND f."clienteId" = ${clienteId}::uuid
   `
+  await anotar(clienteId!, user, 'Sacó un elemento del plano')
   return NextResponse.json({ ok: true })
 }

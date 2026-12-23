@@ -800,6 +800,30 @@
     opacity: 0;
   }
 }
+/* Fuegos artificiales de Año Nuevo: abren y se apagan. */
+.ax-fuego {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ax-estallar 3.4s ease-out infinite both;
+}
+@keyframes ax-estallar {
+  0% {
+    transform: scale(0.05);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  45% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  75%,
+  100% {
+    transform: scale(1.12) translateY(4px);
+    opacity: 0;
+  }
+}
 .ax-gira {
   transform-origin: center;
   animation: ax-girar 2.6s ease-in-out infinite;

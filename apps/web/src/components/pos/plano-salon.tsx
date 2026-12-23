@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
+import { sillas } from '@/lib/pos/sillas'
+import { COLOR_SILLA } from '@/lib/anio-nuevo/comun'
 import type { MesaEstado } from './mapa-mesas'
 
 /**
@@ -72,50 +74,6 @@ export const TIPOS_ELEMENTO = Object.entries(ELEMENTO)
   .filter(([t]) => t !== 'texto')
   .map(([tipo, d]) => ({ tipo, nombre: d.nombre, icono: d.icono ?? '▭' }))
 
-/**
- * Dónde se sientan.
- *
- * Las sillas no son decoración: una mesa de seis con dos cabeceras no se
- * ocupa igual que una de seis a lo largo, y el mozo lo mira para saber si la
- * mesa que tiene libre le sirve al grupo que está en la puerta.
- */
-function sillas(m: { capacidad: number; forma: string; ancho: number; alto: number; cabeceras: number }) {
-  const out: Array<{ x: number; y: number; w: number; h: number }> = []
-  const s = 12
-  const sep = 4
-
-  if (m.forma === 'redonda') {
-    const n = Math.max(1, m.capacidad)
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 - Math.PI / 2
-      const rx = m.ancho / 2 + sep + s / 2
-      const ry = m.alto / 2 + sep + s / 2
-      out.push({ x: Math.cos(a) * rx - s / 2, y: Math.sin(a) * ry - s / 2, w: s, h: s })
-    }
-    return out
-  }
-
-  const cab = Math.min(m.cabeceras, m.capacidad)
-  const lados = Math.max(0, m.capacidad - cab)
-  const arriba = Math.ceil(lados / 2)
-  const abajo = lados - arriba
-
-  const fila = (cuantas: number, y: number) => {
-    for (let i = 0; i < cuantas; i++) {
-      const paso = m.ancho / (cuantas + 1)
-      out.push({ x: -m.ancho / 2 + paso * (i + 1) - s / 2, y, w: s, h: s })
-    }
-  }
-  fila(arriba, -m.alto / 2 - sep - s)
-  fila(abajo, m.alto / 2 + sep)
-
-  for (let i = 0; i < cab; i++) {
-    const x = i === 0 ? -m.ancho / 2 - sep - s : m.ancho / 2 + sep
-    out.push({ x, y: -s / 2, w: s, h: s })
-  }
-  return out
-}
-
 export function PlanoSalon({
   mesas,
   elementos,
@@ -126,13 +84,16 @@ export function PlanoSalon({
   onFondo,
   onArrastrar,
   pintar,
+  desplazable = false,
   zoom = 1,
 }: {
+  /** Deja que el dedo desplace la página o el contenedor (vista de celular). */
+  desplazable?: boolean
   /**
    * Color y renglones de cada mesa cuando no la pinta el POS (las reservas de
    * Año Nuevo). Sin esto, el color sale del estado del pedido.
    */
-  pintar?: ((m: MesaEstado) => { relleno: string; borde: string; texto: string; lineas: string[]; apagada?: boolean }) | undefined
+  pintar?: ((m: MesaEstado) => { relleno: string; borde: string; texto: string; lineas: string[]; apagada?: boolean; sillasOcupadas?: number; marca?: boolean }) | undefined
   /** Zoom del plano (del sector): menos de 1 muestra más salón. */
   zoom?: number
   mesas: MesaEstado[]
@@ -160,7 +121,7 @@ export function PlanoSalon({
       ref={ref}
       viewBox={`${vista.x} ${vista.y} ${vista.ancho} ${vista.alto}`}
       preserveAspectRatio="xMidYMid meet"
-      className={cn('h-full w-full touch-none select-none', edicion && 'cursor-default')}
+      className={cn('h-full w-full select-none', !desplazable && 'touch-none', edicion && 'cursor-default')}
       onPointerDown={(e) => {
         const t = e.target as Element
         if (t === e.currentTarget || t.hasAttribute('data-fondo')) onFondo?.(e)
@@ -254,7 +215,7 @@ export function PlanoSalon({
             opacity={p?.apagada ? 0.25 : 1}
           >
             {sillas(geo).map((s, i) => (
-              <rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} rx={3} fill="#cbd5e1" />
+              <rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} rx={3} fill={p && i < (p.sillasOcupadas ?? 0) ? COLOR_SILLA : '#cbd5e1'} />
             ))}
 
             {m.forma === 'redonda' ? (
@@ -277,6 +238,7 @@ export function PlanoSalon({
             <g transform={`rotate(${-m.rotacion})`}>
               <text textAnchor="middle" y={p?.lineas.length ? -6 : m.estado === 'libre' ? 7 : 0} fontSize={22} fontWeight={700} fill={c.texto}>
                 {m.nombre}
+                {p?.marca && <tspan fontSize={13} dx={3} dy={-5}>★</tspan>}
               </text>
               {p?.lineas.map((l, i) => (
                 <text key={i} textAnchor="middle" y={10 + i * 14} fontSize={13} fontWeight={600} fill={c.texto}>
