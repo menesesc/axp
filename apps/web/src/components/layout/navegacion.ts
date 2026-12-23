@@ -1,10 +1,10 @@
 import {
-  CalendarHeart,
   ChefHat,
   CreditCard,
   FileText,
   LayoutDashboard,
   Package,
+  PartyPopper,
   PieChart,
   Settings,
   ShoppingCart,
@@ -108,20 +108,18 @@ export const MENU: Modulo[][] = [
       ],
       prefijos: ['/recetas/'],
     },
+    // Por ahora sólo la cena del 31/12. El módulo completo de eventos sigue en
+    // /eventos con sus datos, fuera del menú hasta retomarlo.
     {
       id: 'eventos',
-      nombre: 'Eventos',
-      icono: CalendarHeart,
+      nombre: 'Año Nuevo',
+      icono: PartyPopper,
       escena: 'generica',
       subs: [
-        { nombre: 'Calendario', href: '/eventos' },
-        { nombre: 'Lista', href: '/eventos/lista' },
-        { nombre: 'Alertas', href: '/eventos/alertas' },
-        { nombre: 'Clientes', href: '/eventos/clientes' },
-        { nombre: 'Menús', href: '/eventos/menus' },
+        { nombre: 'Reservas', href: '/anio-nuevo' },
+        { nombre: 'Editar plano', href: '/anio-nuevo/plano' },
       ],
-      // Las fichas (/eventos/evento/…, /eventos/reserva/…) caen acá.
-      prefijos: ['/eventos/'],
+      prefijos: ['/anio-nuevo/', '/eventos'],
     },
   ],
   [

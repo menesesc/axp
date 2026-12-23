@@ -125,8 +125,14 @@ export function PlanoSalon({
   onTocarElemento,
   onFondo,
   onArrastrar,
+  pintar,
   zoom = 1,
 }: {
+  /**
+   * Color y renglones de cada mesa cuando no la pinta el POS (las reservas de
+   * Año Nuevo). Sin esto, el color sale del estado del pedido.
+   */
+  pintar?: ((m: MesaEstado) => { relleno: string; borde: string; texto: string; lineas: string[]; apagada?: boolean }) | undefined
   /** Zoom del plano (del sector): menos de 1 muestra más salón. */
   zoom?: number
   mesas: MesaEstado[]
@@ -232,7 +238,8 @@ export function PlanoSalon({
       })}
 
       {mesas.map((m) => {
-        const c = COLOR[m.estado]
+        const p = pintar?.(m)
+        const c = p ?? COLOR[m.estado]
         const sel = elegidos.has(m.id)
         const demorada = (m.minutosCocina ?? 0) >= 15
         const geo = { capacidad: m.capacidad, forma: m.forma, ancho: m.ancho, alto: m.alto, cabeceras: m.cabeceras }
@@ -244,6 +251,7 @@ export function PlanoSalon({
             onPointerDown={(ev) => onArrastrar?.(m.id, 'mesa', ev)}
             onClick={() => onTocarMesa?.(m)}
             className={edicion ? 'cursor-move' : 'cursor-pointer'}
+            opacity={p?.apagada ? 0.25 : 1}
           >
             {sillas(geo).map((s, i) => (
               <rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} rx={3} fill="#cbd5e1" />
@@ -267,10 +275,15 @@ export function PlanoSalon({
             {/* El número se deja derecho aunque la mesa esté girada: girado no
                 se lee, y es lo único que hay que leer rápido. */}
             <g transform={`rotate(${-m.rotacion})`}>
-              <text textAnchor="middle" y={m.estado === 'libre' ? 7 : 0} fontSize={22} fontWeight={700} fill={c.texto}>
+              <text textAnchor="middle" y={p?.lineas.length ? -6 : m.estado === 'libre' ? 7 : 0} fontSize={22} fontWeight={700} fill={c.texto}>
                 {m.nombre}
               </text>
-              {m.estado !== 'libre' && (
+              {p?.lineas.map((l, i) => (
+                <text key={i} textAnchor="middle" y={10 + i * 14} fontSize={13} fontWeight={600} fill={c.texto}>
+                  {l}
+                </text>
+              ))}
+              {!p && m.estado !== 'libre' && (
                 <text textAnchor="middle" y={17} fontSize={11} fontWeight={600} fill={demorada ? '#dc2626' : c.texto}>
                   {m.comensales ?? 0} cub{m.minutos != null ? ` · ${m.minutos}′` : ''}
                 </text>
