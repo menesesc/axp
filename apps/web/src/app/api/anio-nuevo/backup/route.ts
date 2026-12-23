@@ -11,7 +11,7 @@ export const runtime = 'nodejs'
 
 /** La copia en PDF, para bajarla en el momento. Lleva importes. */
 export async function GET() {
-  const { clienteId, verImportes, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS)
+  const { clienteId, verImportes, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS)
   if (error) return error
   if (!verImportes) return NextResponse.json({ error: 'La copia tiene importes y tu usuario no los ve' }, { status: 403 })
   const fiesta = await fiestaDe(clienteId!)
@@ -24,7 +24,7 @@ export async function GET() {
 
 /** Manda el backup ahora, siempre a la casilla del administrador. */
 export async function POST() {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
   const fiesta = await fiestaDe(clienteId!)
   if (!fiesta) return NextResponse.json({ error: 'No hay ninguna cena cargada' }, { status: 404 })

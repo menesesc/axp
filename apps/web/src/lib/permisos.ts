@@ -73,6 +73,7 @@ export const MODULO = {
   ITEMS: 'items',
   INFORMES: 'informes',
   POS: 'pos',
+  ANIO_NUEVO: 'anio_nuevo',
   EVENTOS: 'eventos',
   SISTEMA: 'sistema',
   CONFIGURACION: 'configuracion',
@@ -99,7 +100,8 @@ export const MODULOS: ModuloDef[] = [
   { value: MODULO.ITEMS, label: 'Items', hint: 'Líneas de las facturas y su categoría' },
   { value: MODULO.INFORMES, label: 'Informes', hint: 'Compras, cuenta corriente, precios y proyecciones' },
   { value: MODULO.POS, label: 'Punto de venta', hint: 'Catálogo, cajas y venta. En desarrollo.' },
-  { value: MODULO.EVENTOS, label: 'Eventos y reservas', hint: 'Eventos, reservas, cobros de señas y seguimiento. En desarrollo.' },
+  { value: MODULO.ANIO_NUEVO, label: 'Reservas de Año Nuevo', hint: 'Sólo la cena del 31/12: plano, reservas y cobros' },
+  { value: MODULO.EVENTOS, label: 'Eventos', hint: 'Módulo en desarrollo. No incluye las reservas de Año Nuevo.' },
   { value: MODULO.SISTEMA, label: 'Sistema', hint: 'Procesamiento de documentos y logs' },
   {
     value: MODULO.CONFIGURACION,
@@ -159,6 +161,11 @@ export interface SeccionDef {
    * del resto del equipo.
    */
   beta?: boolean
+  /**
+   * Terminada, pero con datos sensibles: los administradores la tienen y al
+   * resto hay que dársela. No entra en el fallback de los usuarios sin matriz.
+   */
+  aPedido?: boolean
 }
 
 /**
@@ -484,15 +491,35 @@ export const SECCIONES: SeccionDef[] = [
     beta: true,
   },
 
-  // --- Eventos y reservas --------------------------------------------------
+  // --- Reservas de Año Nuevo -----------------------------------------------
+  // Aparte de Eventos: a quien toma las reservas del 31 se le da esto y nada más.
+  {
+    value: 'anio_nuevo.reservas',
+    modulo: MODULO.ANIO_NUEVO,
+    label: 'Reservas y plano',
+    paginas: ['/anio-nuevo'],
+    apis: ['/api/anio-nuevo'],
+    importes: true,
+    aPedido: true,
+  },
+  {
+    value: 'anio_nuevo.cobros',
+    modulo: MODULO.ANIO_NUEVO,
+    label: 'Registrar y anular pagos',
+    paginas: [],
+    apis: ['/api/anio-nuevo/pagos'],
+    aPedido: true,
+  },
+
+  // --- Eventos -------------------------------------------------------------
   // Beta mientras se terminan las etapas: no aparece en el menú de nadie que
   // no la tenga cargada por nombre (ni siquiera de los admin).
   {
     value: 'eventos.reservas',
     modulo: MODULO.EVENTOS,
     label: 'Eventos y reservas',
-    paginas: ['/anio-nuevo', '/eventos'],
-    apis: ['/api/anio-nuevo', '/api/eventos'],
+    paginas: ['/eventos'],
+    apis: ['/api/eventos'],
     importes: true,
     beta: true,
   },
@@ -504,7 +531,7 @@ export const SECCIONES: SeccionDef[] = [
     modulo: MODULO.EVENTOS,
     label: 'Cobros de eventos',
     paginas: [],
-    apis: ['/api/anio-nuevo/pagos', '/api/eventos/pagos'],
+    apis: ['/api/eventos/pagos'],
     importes: true,
     beta: true,
   },
@@ -566,6 +593,8 @@ export const SECCION = {
   INFORMES_COMPRAS: 'informes.compras',
   INFORMES_PROYECCIONES: 'informes.proyecciones',
   POS: 'pos.general',
+  ANIO_NUEVO_RESERVAS: 'anio_nuevo.reservas',
+  ANIO_NUEVO_COBROS: 'anio_nuevo.cobros',
   EVENTOS_RESERVAS: 'eventos.reservas',
   EVENTOS_COBROS: 'eventos.cobros',
   RECETAS_LIBRO: 'recetas.libro',
@@ -685,7 +714,7 @@ export function matrizVacia(): Matriz {
 export function matrizLegacyViewer(): Matriz {
   const m = matrizVacia()
   for (const def of SECCIONES) {
-    if (def.soloAdmin || def.beta) continue
+    if (def.soloAdmin || def.beta || def.aPedido) continue
     m[def.value] = { nivel: 'view', importes: true }
   }
   return m

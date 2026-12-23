@@ -10,7 +10,7 @@ import { insertarPago, leerPago, textoPago } from '@/lib/anio-nuevo/db'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_COBROS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_COBROS, 'edit')
   if (error) return error
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (!b || !esUuid(b.reservaId)) return NextResponse.json({ error: 'Falta la reserva' }, { status: 400 })
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
 
 /** Anula un pago mal cargado: no se borra, queda quién lo anuló. */
 export async function DELETE(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_COBROS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_COBROS, 'edit')
   if (error) return error
   const id = request.nextUrl.searchParams.get('id')
   if (!esUuid(id)) return NextResponse.json({ error: 'Falta el pago' }, { status: 400 })

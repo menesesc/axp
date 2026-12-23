@@ -20,7 +20,7 @@ const FORMAS = ['rect', 'redonda', 'cuadrada']
 const num = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : null)
 
 export async function GET() {
-  const { clienteId, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS)
+  const { clienteId, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS)
   if (error) return error
   const fiesta = await fiestaDe(clienteId!)
   if (!fiesta) return NextResponse.json({ error: 'No hay ninguna cena cargada' }, { status: 404 })
@@ -28,7 +28,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null
   const nombre = typeof b?.nombre === 'string' ? b.nombre.trim().slice(0, 30) : ''
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
 
 /** Guarda lo que cambió del plano, todo en una sentencia: o entra todo o nada. */
 export async function PATCH(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
   const body = (await request.json().catch(() => null)) as { mesas?: Array<Record<string, unknown>> } | null
   const cambios = body?.mesas ?? []
@@ -127,7 +127,7 @@ export async function PATCH(request: NextRequest) {
 
 /** Saca una mesa del plano. Si está reservada no se puede: hay que mover la reserva. */
 export async function DELETE(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
   const id = request.nextUrl.searchParams.get('id')
   if (!esUuid(id)) return NextResponse.json({ error: 'Falta el id' }, { status: 400 })

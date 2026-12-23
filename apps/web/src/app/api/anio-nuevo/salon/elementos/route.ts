@@ -34,7 +34,7 @@ async function anotar(clienteId: string, user: Parameters<typeof registrar>[1]['
 }
 
 export async function POST(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
 
   const b = (await request.json().catch(() => null)) as Cuerpo | null
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
 
   const body = (await request.json().catch(() => null)) as (Cuerpo & { elementos?: Cuerpo[] }) | null
@@ -102,7 +102,7 @@ export async function PATCH(request: NextRequest) {
 
 /** Acá sí se borra: un elemento del plano no tiene histórico que cuidar. */
 export async function DELETE(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
 
   const id = request.nextUrl.searchParams.get('id')

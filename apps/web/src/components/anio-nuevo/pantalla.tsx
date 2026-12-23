@@ -29,7 +29,7 @@ const icono = 'grid h-11 w-10 shrink-0 place-items-center rounded-xl text-slate-
  */
 export function PantallaAnioNuevo() {
   const { canEdit } = useUser()
-  const puede = canEdit(SECCION.EVENTOS_RESERVAS)
+  const puede = canEdit(SECCION.ANIO_NUEVO_RESERVAS)
   const { data, error, isLoading } = useAnioNuevo()
   const [ficha, setFicha] = useState<{ id: string | null; mesa: string | null } | null>(null)
   const [panel, setPanel] = useState(false)

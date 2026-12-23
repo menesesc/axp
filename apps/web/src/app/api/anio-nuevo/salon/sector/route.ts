@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 /** Zoom del plano de un salón de la fiesta. */
 export async function PATCH(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
 
   const b = (await request.json().catch(() => null)) as { id?: string; planoZoom?: number } | null

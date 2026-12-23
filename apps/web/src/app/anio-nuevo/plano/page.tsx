@@ -7,7 +7,7 @@ export default function PlanoAnioNuevoPage() {
   return (
     <DisenadorPlano
       api="/api/anio-nuevo/salon"
-      seccion={SECCION.EVENTOS_RESERVAS}
+      seccion={SECCION.ANIO_NUEVO_RESERVAS}
       clave="anio-nuevo-plano"
       volver={{ href: '/anio-nuevo', texto: 'Reservas de Año Nuevo' }}
       titulo="Plano de Año Nuevo"

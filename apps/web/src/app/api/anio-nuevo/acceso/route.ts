@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 
 /** El link muestra importes: sólo lo maneja quien los ve. */
 async function entrar(nivel: 'view' | 'edit') {
-  const { clienteId, user, verImportes, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, nivel)
+  const { clienteId, user, verImportes, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, nivel)
   if (error) return { error }
   if (!verImportes) return { error: NextResponse.json({ error: 'No tenés permiso para el link' }, { status: 403 }) }
   const fiesta = await fiestaDe(clienteId!)

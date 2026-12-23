@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
  * juntos y son unas cien reservas, no hace falta paginar.
  */
 export async function GET() {
-  const { clienteId, verImportes, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS)
+  const { clienteId, verImportes, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS)
   if (error) return error
   const fiesta = await fiestaDe(clienteId!)
   if (!fiesta) return NextResponse.json({ error: 'No hay ninguna cena cargada' }, { status: 404 })

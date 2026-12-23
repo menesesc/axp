@@ -25,7 +25,7 @@ function fallo(e: unknown) {
 
 /** Alta, con sus mesas y los pagos que ya haya hecho, todo o nada. */
 export async function POST(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (!b) return NextResponse.json({ error: 'Faltan los datos' }, { status: 400 })
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
 
   const pagos: DatosPago[] = []
   if (Array.isArray(b.pagos) && b.pagos.length) {
-    const cobros = await requireSeccion(SECCION.EVENTOS_COBROS, 'edit')
+    const cobros = await requireSeccion(SECCION.ANIO_NUEVO_COBROS, 'edit')
     if (cobros.error) return cobros.error
     for (const p of b.pagos) {
       const lp = leerPago(p as Record<string, unknown>)
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
  * Todo queda en el registro de actividad.
  */
 export async function PATCH(request: NextRequest) {
-  const { clienteId, user, error } = await requireSeccion(SECCION.EVENTOS_RESERVAS, 'edit')
+  const { clienteId, user, error } = await requireSeccion(SECCION.ANIO_NUEVO_RESERVAS, 'edit')
   if (error) return error
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (!b || !esUuid(b.id)) return NextResponse.json({ error: 'Falta el id' }, { status: 400 })

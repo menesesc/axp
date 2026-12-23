@@ -100,8 +100,8 @@ export function FichaReserva({
   onMover: () => void
 }) {
   const { canEdit } = useUser()
-  const puede = canEdit(SECCION.EVENTOS_RESERVAS) && !r?.cancelada
-  const cobra = canEdit(SECCION.EVENTOS_COBROS) && !r?.cancelada
+  const puede = canEdit(SECCION.ANIO_NUEVO_RESERVAS) && !r?.cancelada
+  const cobra = canEdit(SECCION.ANIO_NUEVO_COBROS) && !r?.cancelada
   const qc = useQueryClient()
 
   // La versión que se abrió: si otra persona guarda en el medio, el servidor avisa.
@@ -407,7 +407,7 @@ export function FichaReserva({
 
             {r && <Historial reservaId={r.id} />}
 
-            {r && canEdit(SECCION.EVENTOS_RESERVAS) && (
+            {r && canEdit(SECCION.ANIO_NUEVO_RESERVAS) && (
               <button
                 type="button"
                 disabled={ocupado}
