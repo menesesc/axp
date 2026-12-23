@@ -35,7 +35,8 @@ export async function reservasDe(fiestaId: string, verImportes: boolean): Promis
                        FROM fiesta_reserva_mesas rm JOIN fiesta_mesas m ON m.id = rm."mesaId"
                       WHERE rm."reservaId" = r.id), '[]') AS mesas,
            COALESCE((SELECT json_agg(json_build_object('id', p.id, 'fecha', to_char(p.fecha, 'YYYY-MM-DD'), 'importe', p.importe,
-                                                       'forma', p.forma, 'turno', p.turno, 'nota', p.nota, 'cargadoPor', p."cargadoPor")
+                                                       'forma', p.forma, 'turno', p.turno, 'nota', p.nota, 'cargadoPor', p."cargadoPor",
+                                                       'constancia', p."constanciaKey" IS NOT NULL)
                                      ORDER BY p.fecha, p."createdAt")
                        FROM fiesta_pagos p WHERE p."reservaId" = r.id AND p."anuladoAt" IS NULL), '[]') AS pagos
       FROM fiesta_reservas r
@@ -118,10 +119,15 @@ export function leerPago(b: Record<string, unknown> | null): { datos: DatosPago 
 export const textoPago = (p: { fecha: string; importe: number; forma: string; turno: string }) =>
   `$ ${Math.round(p.importe).toLocaleString('es-AR')} del ${fechaDM(p.fecha)}, ${textoForma(p.forma)}, ${textoTurno(p.turno).toLowerCase()}`
 
-export const insertarPago = (tx: Tx, reservaId: string, p: DatosPago, por: string) => tx.$executeRaw`
+/** Devuelve el id, para poder adjuntarle después la constancia. */
+export async function insertarPago(tx: Tx, reservaId: string, p: DatosPago, por: string): Promise<string> {
+  const [fila] = await tx.$queryRaw<Array<{ id: string }>>`
   INSERT INTO fiesta_pagos ("reservaId", fecha, importe, forma, turno, nota, "cargadoPor")
   VALUES (${reservaId}::uuid, ${p.fecha}::date, ${p.importe}::numeric, ${p.forma}, ${p.turno}, ${p.nota}, ${por})
+  RETURNING id
 `
+  return fila!.id
+}
 
 export class MesaOcupada extends Error {}
 

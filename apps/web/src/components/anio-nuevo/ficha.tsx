@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowRightLeft, ChevronDown, Loader2, Minus, Plus, X } from 'lucide-react'
+import { ArrowRightLeft, ChevronDown, Loader2, Minus, Paperclip, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -32,6 +32,7 @@ import {
   type ReservaFiesta,
 } from '@/lib/anio-nuevo/comun'
 import { Historial } from './actividad'
+import { ElegirConstancia, llevaConstancia, subirConstancia, verConstancia } from './constancia'
 import { CLAVE } from './datos'
 
 function Contador({ etiqueta, nota, valor, onChange, disabled }: { etiqueta: string; nota?: string | undefined; valor: number; onChange: (n: number) => void; disabled: boolean }) {
@@ -128,6 +129,10 @@ export function FichaReserva({
   }
   const [pago, setPago] = useState(pagoVacio)
   const ponerPago = (c: Partial<typeof pago>) => setPago((x) => ({ ...x, ...c }))
+  const [elegido, setArchivo] = useState<File | null>(null)
+  // Si después cambia a efectivo, la constancia no va.
+  const archivo = llevaConstancia(pago.forma) ? elegido : null
+  const pagoAMedias = pago.importe.trim() !== '' || archivo !== null
 
   const ocupadas = ocupar(datos)
   const elegidas = f.mesaIds.flatMap((id) => datos.mesas.find((m) => m.id === id) ?? [])
@@ -141,10 +146,21 @@ export function FichaReserva({
 
   const refrescar = () => qc.invalidateQueries({ queryKey: CLAVE })
 
+  /** El pago ya quedó guardado: si esto falla se avisa, y se adjunta después. */
+  const adjuntar = async (pagoId: string | undefined, a: File | null) => {
+    if (!a || !pagoId) return
+    try {
+      await subirConstancia(pagoId, a)
+    } catch (e) {
+      toast.error(`El pago quedó registrado, pero sin la constancia: ${(e as Error).message}. Adjuntala desde la lista de pagos de la reserva.`, { duration: 12_000 })
+    }
+  }
+
   const guardar = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (r) return enviar('/api/anio-nuevo/reservas', 'PATCH', { id: r.id, version, ...f })
-      return enviar('/api/anio-nuevo/reservas', 'POST', { ...f, pagos: pago.importe.trim() ? [pago] : [] })
+      const creada: { pagoIds?: string[] } = await enviar('/api/anio-nuevo/reservas', 'POST', { ...f, pagos: pago.importe.trim() ? [pago] : [] })
+      await adjuntar(creada.pagoIds?.[0], archivo)
     },
     onSuccess: async () => {
       await refrescar()
@@ -154,11 +170,25 @@ export function FichaReserva({
     onError: avisarError,
   })
   const cobrar = useMutation({
-    mutationFn: () => enviar('/api/anio-nuevo/pagos', 'POST', { reservaId: r!.id, ...pago }),
+    mutationFn: async () => {
+      const p: { id?: string } = await enviar('/api/anio-nuevo/pagos', 'POST', { reservaId: r!.id, ...pago })
+      await adjuntar(p.id, archivo)
+    },
     onSuccess: async () => {
       await refrescar()
+      qc.invalidateQueries({ queryKey: ['anio-nuevo-actividad'] })
       setPago(pagoVacio())
+      setArchivo(null)
       toast.success('Pago registrado')
+    },
+    onError: avisarError,
+  })
+  const agregar = useMutation({
+    mutationFn: (x: { pago: string; archivo: File }) => subirConstancia(x.pago, x.archivo),
+    onSuccess: async () => {
+      await refrescar()
+      qc.invalidateQueries({ queryKey: ['anio-nuevo-actividad'] })
+      toast.success('Constancia guardada')
     },
     onError: avisarError,
   })
@@ -179,11 +209,11 @@ export function FichaReserva({
     },
     onError: avisarError,
   })
-  const ocupado = guardar.isPending || cobrar.isPending || anular.isPending || cancelar.isPending
+  const ocupado = guardar.isPending || cobrar.isPending || agregar.isPending || anular.isPending || cancelar.isPending
 
   const cerrar = () => {
     if (ocupado) return
-    if ((tocado || pago.importe.trim()) && !window.confirm('Hay datos sin guardar. ¿Cerrar igual?')) return
+    if ((tocado || pagoAMedias) && !window.confirm('Hay datos sin guardar. ¿Cerrar igual?')) return
     onCerrar()
   }
 
@@ -191,7 +221,8 @@ export function FichaReserva({
     e.preventDefault()
     if (!puede || ocupado) return
     // Un importe escrito y no registrado se perdería sin que nadie lo note.
-    if (r && pago.importe.trim()) return void toast.error('Tenés un pago sin registrar: tocá "Registrar pago" o borrá el importe')
+    if (r && pagoAMedias) return void toast.error('Tenés un pago sin registrar: tocá "Registrar pago", o borrá el importe y la constancia')
+    if (!r && archivo && !pago.importe.trim()) return void toast.error('Adjuntaste una constancia: poné también el importe de la seña')
     const cambioMesa = r && [...f.mesaIds].sort().join() !== r.mesas.map((m) => m.id).sort().join()
     if (cambioMesa && r.eligioMesa && !window.confirm(`${nombreCompleto(r)} eligió la mesa ${r.mesas.map((m) => m.nombre).join(' + ')}. ¿Cambiarla igual?`)) return
     guardar.mutate()
@@ -281,7 +312,7 @@ export function FichaReserva({
                     size="sm"
                     variant="outline"
                     onClick={() => {
-                      if ((tocado || pago.importe.trim()) && !window.confirm('Hay datos sin guardar. ¿Seguir sin guardarlos?')) return
+                      if ((tocado || pagoAMedias) && !window.confirm('Hay datos sin guardar. ¿Seguir sin guardarlos?')) return
                       onMover()
                     }}
                   >
@@ -353,6 +384,20 @@ export function FichaReserva({
                         <p>
                           {fechaDM(p.fecha)} · {textoForma(p.forma)} · {textoTurno(p.turno)}
                         </p>
+                        {llevaConstancia(p.forma) && (
+                          <p className="flex flex-wrap gap-x-3 text-xs">
+                            {p.constancia && datos.verImportes && (
+                              <a href={verConstancia(p.id)} target="_blank" rel="noreferrer" className="py-1 font-medium text-sky-700 hover:underline">
+                                Ver constancia
+                              </a>
+                            )}
+                            {cobra && (
+                              <ElegirConstancia disabled={ocupado} onElegir={(a) => agregar.mutate({ pago: p.id, archivo: a })} className="py-1 text-slate-500 hover:text-slate-900">
+                                {agregar.isPending && agregar.variables?.pago === p.id ? 'Subiendo…' : p.constancia ? 'Cambiar' : 'Adjuntar constancia'}
+                              </ElegirConstancia>
+                            )}
+                          </p>
+                        )}
                         {(p.nota || p.cargadoPor) && <p className="truncate text-xs text-slate-400">{[p.nota, p.cargadoPor].filter(Boolean).join(' · ')}</p>}
                       </div>
                       {p.importe != null && <span className="ax-num font-semibold">{pesos(p.importe)}</span>}
@@ -373,7 +418,16 @@ export function FichaReserva({
               {r && r.pagos.length === 0 && <p className="text-sm text-slate-500">Todavía no pagó nada.</p>}
 
               {cobra && (
-                <div className="space-y-3 rounded-md bg-slate-50 p-3">
+                <div
+                  className="space-y-3 rounded-md bg-slate-50 p-3"
+                  // Una captura copiada (de WhatsApp Web, por ejemplo) se pega directo.
+                  onPaste={(e) => {
+                    const a = e.clipboardData.files[0]
+                    if (!a || !llevaConstancia(pago.forma) || !/^(image\/|application\/pdf)/.test(a.type)) return
+                    e.preventDefault()
+                    setArchivo(a)
+                  }}
+                >
                   <div className="grid grid-cols-2 gap-3">
                     <Campo etiqueta={r ? 'Importe' : 'Importe de la seña (opcional)'}>
                       <Input inputMode="decimal" value={pago.importe} placeholder="0" onChange={(e) => ponerPago({ importe: e.target.value })} />
@@ -388,6 +442,24 @@ export function FichaReserva({
                       <SelectSimple value={pago.turno} onChange={(turno) => ponerPago({ turno })} opciones={TURNOS} />
                     </Campo>
                   </div>
+                  {llevaConstancia(pago.forma) &&
+                    (archivo ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 py-1 pl-3 pr-1 text-sm text-emerald-900">
+                        <Paperclip className="h-4 w-4 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">{archivo.name}</span>
+                        <button type="button" onClick={() => setArchivo(null)} aria-label="Sacar la constancia" className="grid h-9 w-9 shrink-0 place-items-center">
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <ElegirConstancia
+                        disabled={ocupado}
+                        onElegir={setArchivo}
+                        className="h-11 w-full justify-center rounded-xl border border-dashed border-slate-300 bg-white text-sm text-slate-600 hover:border-slate-400"
+                      >
+                        Adjuntar constancia (opcional)
+                      </ElegirConstancia>
+                    ))}
                   <div className="flex flex-wrap gap-2">
                     {datos.verImportes && (r ? r.saldo ?? 0 : total) > 0 && (
                       <Button type="button" size="sm" variant="outline" onClick={() => ponerPago({ importe: String(Math.round(total - (r?.pagado ?? 0))) })}>

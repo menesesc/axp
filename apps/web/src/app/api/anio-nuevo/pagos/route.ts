@@ -20,14 +20,15 @@ export async function POST(request: NextRequest) {
     SELECT id, "fiestaId", apellido, nombre FROM fiesta_reservas WHERE id = ${b.reservaId}::uuid AND "clienteId" = ${clienteId}::uuid AND "canceladaAt" IS NULL
   `
   if (!r) return NextResponse.json({ error: 'No existe esa reserva, o está cancelada' }, { status: 404 })
-  await prisma.$transaction(async (tx) => {
-    await insertarPago(tx, r.id, l.datos, nombreDe(user))
+  const id = await prisma.$transaction(async (tx) => {
+    const pagoId = await insertarPago(tx, r.id, l.datos, nombreDe(user))
     await registrar(tx, {
       fiestaId: r.fiestaId, reservaId: r.id, user, accion: 'PAGO',
       detalle: `Registró un pago de ${nombreCompleto(r)}: ${textoPago(l.datos)}`, despues: l.datos,
     })
+    return pagoId
   })
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, id })
 }
 
 /** Anula un pago mal cargado: no se borra, queda quién lo anuló. */

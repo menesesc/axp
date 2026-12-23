@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
   const d = l.datos
   const por = nombreDe(user)
   try {
-    const id = await prisma.$transaction(async (tx) => {
+    const creada = await prisma.$transaction(async (tx) => {
       const [r] = await tx.$queryRaw<Array<{ id: string }>>`
         INSERT INTO fiesta_reservas ("clienteId", "fiestaId", apellido, nombre, adultos, menores, bebes, salmon, cordero,
                                      contacto, restricciones, observaciones, "fechaReserva", "eligioMesa", "precioAdulto", "precioMenor", "creadaPor")
@@ -66,13 +66,14 @@ export async function POST(request: NextRequest) {
         detalle: `Cargó la reserva de ${nombreCompleto(d)}: ${d.adultos} adultos, ${d.menores} menores, ${d.bebes} bebés, ${foto!.mesas.length ? 'mesa ' : ''}${textoMesas(foto!.mesas)}${d.eligioMesa ? ' (eligió mesa)' : ''}`,
         despues: foto,
       })
+      const pagoIds: string[] = []
       for (const p of pagos) {
-        await insertarPago(tx, r!.id, p, por)
+        pagoIds.push(await insertarPago(tx, r!.id, p, por))
         await registrar(tx, { ...linea, accion: 'PAGO', detalle: `Registró un pago de ${nombreCompleto(d)}: ${textoPago(p)}`, despues: p })
       }
-      return r!.id
+      return { id: r!.id, pagoIds }
     })
-    return NextResponse.json({ id })
+    return NextResponse.json(creada)
   } catch (e) {
     return fallo(e)
   }

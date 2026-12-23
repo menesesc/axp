@@ -37,7 +37,7 @@ export function generarCsv(d: DatosAnioNuevo) {
   const filas = d.reservas.map((r) => [
     mesasDe(r), r.apellido, r.nombre, r.adultos, r.menores, r.bebes, r.salmon, r.cordero, r.eligioMesa ? 'SI' : '', r.restricciones, r.contacto,
     r.observaciones, r.fechaReserva,
-    r.pagos.map((p) => `${fechaDM(p.fecha)} ${plata(p.importe ?? 0)} ${textoForma(p.forma)} ${textoTurno(p.turno)}`).join(' | '),
+    r.pagos.map((p) => `${fechaDM(p.fecha)} ${plata(p.importe ?? 0)} ${textoForma(p.forma)} ${textoTurno(p.turno)}${p.constancia ? ' (con constancia)' : ''}`).join(' | '),
     r.total, r.saldo, r.cancelada ? 'CANCELADA' : '',
   ])
   const titulos = ['Mesa', 'Apellido', 'Nombre', 'Adultos', 'Menores', 'Bebés', 'Salmón', 'Cordero', 'Eligió mesa', 'Restricciones', 'Contacto', 'Observaciones', 'Fecha de reserva', 'Pagos', 'Total', 'Adeudado', 'Estado']

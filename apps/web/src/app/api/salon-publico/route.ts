@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     verImportes: true,
     reservas: reservas
       .filter((r) => !r.cancelada)
-      .map((r) => ({ ...r, contacto: null, creadaPor: null, modificadaPor: null, pagos: r.pagos.map((p) => ({ ...p, nota: null, cargadoPor: null })) })),
+      .map((r) => ({ ...r, contacto: null, creadaPor: null, modificadaPor: null, pagos: r.pagos.map((p) => ({ ...p, nota: null, cargadoPor: null, constancia: false })) })),
   }
   return NextResponse.json(datos, { headers: { 'Cache-Control': 'no-store' } })
 }

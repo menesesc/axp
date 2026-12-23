@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Check, Map as IconoMapa, Plus, Rows3, Search, SlidersHorizontal, X } from 'lucide-react'
+import { Check, Map as IconoMapa, Paperclip, Plus, Rows3, Search, SlidersHorizontal, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { MesaEstado } from '@/components/pos/mapa-mesas'
 import { pesos } from '@/components/dashboard/inicio'
@@ -11,6 +11,7 @@ import {
   COLOR_PAGO, coincide, compararMesa, fechaDM, nombreCompleto, ocupar, pintarMesas, porSalon, sinPlato, textoForma, textoPlatos, textoTurno,
   type DatosAnioNuevo, type ReservaFiesta,
 } from '@/lib/anio-nuevo/comun'
+import { verConstancia } from './constancia'
 import { LeyendaPagos } from './datos'
 import { Anillo } from './graficos'
 import { MapaSalon } from './mapa'
@@ -456,6 +457,11 @@ function Tabla({ filas, conImportes, conContacto, orden, onOrden, onElegir }: {
               {r.pagos.map((p) => (
                 <div key={p.id}>
                   {fechaDM(p.fecha)} {p.importe != null && <b className="ax-num">{pesos(p.importe)}</b>}
+                  {p.constancia && conImportes && (
+                    <a href={verConstancia(p.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} aria-label="Ver la constancia" title="Ver la constancia" className="ml-1 inline-block align-text-bottom text-sky-700">
+                      <Paperclip className="h-3.5 w-3.5" />
+                    </a>
+                  )}
                   <p className="text-slate-500">{textoForma(p.forma)}, {textoTurno(p.turno).toLowerCase()}</p>
                 </div>
               ))}

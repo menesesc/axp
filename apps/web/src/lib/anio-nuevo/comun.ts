@@ -32,6 +32,8 @@ export interface PagoFiesta {
   turno: string
   nota: string | null
   cargadoPor: string | null
+  /** Tiene adjunta la constancia de la transferencia. */
+  constancia: boolean
 }
 
 export type EstadoPago = 'SIN_PAGO' | 'PARCIAL' | 'PAGADA'
