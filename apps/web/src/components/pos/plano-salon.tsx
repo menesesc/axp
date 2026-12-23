@@ -31,6 +31,13 @@ export function lienzoDe(zoom = 1) {
   return { ancho: Math.round(LIENZO.ancho / z), alto: Math.round(LIENZO.alto / z) }
 }
 
+export interface Marco {
+  x: number
+  y: number
+  ancho: number
+  alto: number
+}
+
 export interface ElementoPlano {
   id: string
   sectorId: string | null
@@ -84,11 +91,11 @@ export function PlanoSalon({
   onFondo,
   onArrastrar,
   pintar,
-  desplazable = false,
+  marco,
   zoom = 1,
 }: {
-  /** Deja que el dedo desplace la página o el contenedor (vista de celular). */
-  desplazable?: boolean
+  /** Muestra sólo esta parte del lienzo, sin el espacio vacío de alrededor. */
+  marco?: Marco | undefined
   /**
    * Color y renglones de cada mesa cuando no la pinta el POS (las reservas de
    * Año Nuevo). Sin esto, el color sale del estado del pedido.
@@ -115,13 +122,13 @@ export function PlanoSalon({
   // franjas vacías a los costados y el salón chiquito en el medio. Lo que
   // sobra se reparte a los dos lados para que quede centrado.
   const { ref, caja } = useCaja()
-  const vista = encuadre(lienzo, caja)
+  const vista = encuadre(marco ?? { x: 0, y: 0, ...lienzo }, caja)
   return (
     <svg
       ref={ref}
       viewBox={`${vista.x} ${vista.y} ${vista.ancho} ${vista.alto}`}
       preserveAspectRatio="xMidYMid meet"
-      className={cn('h-full w-full select-none', !desplazable && 'touch-none', edicion && 'cursor-default')}
+      className={cn('h-full w-full touch-none select-none', edicion && 'cursor-default')}
       onPointerDown={(e) => {
         const t = e.target as Element
         if (t === e.currentTarget || t.hasAttribute('data-fondo')) onFondo?.(e)
@@ -312,14 +319,13 @@ function useCaja() {
  * se reparte a ambos lados. Así el plano ocupa todo lo que hay y queda
  * centrado, en vez de dejar franjas muertas.
  */
-function encuadre(lienzo: { ancho: number; alto: number }, caja: { ancho: number; alto: number } | null) {
-  if (!caja) return { x: 0, y: 0, ...lienzo }
+function encuadre(lienzo: Marco, caja: { ancho: number; alto: number } | null): Marco {
+  if (!caja) return lienzo
   const relCaja = caja.ancho / caja.alto
-  const relLienzo = lienzo.ancho / lienzo.alto
-  if (relCaja > relLienzo) {
+  if (relCaja > lienzo.ancho / lienzo.alto) {
     const ancho = lienzo.alto * relCaja
-    return { x: -(ancho - lienzo.ancho) / 2, y: 0, ancho, alto: lienzo.alto }
+    return { ...lienzo, x: lienzo.x - (ancho - lienzo.ancho) / 2, ancho }
   }
   const alto = lienzo.ancho / relCaja
-  return { x: 0, y: -(alto - lienzo.alto) / 2, ancho: lienzo.ancho, alto }
+  return { ...lienzo, y: lienzo.y - (alto - lienzo.alto) / 2, alto }
 }

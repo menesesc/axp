@@ -209,6 +209,13 @@ export function ocupar(d: Pick<DatosAnioNuevo, 'reservas' | 'mesas'>) {
   return out
 }
 
+/** Una reserva sola no puede verse como 0 %, ni una mesa libre como 100 %. */
+export function porcentajeOcupado(lugares: number, libres: number) {
+  if (!lugares || libres >= lugares) return 0
+  if (libres === 0) return 100
+  return Math.min(99, Math.max(1, Math.round((1 - libres / lugares) * 100)))
+}
+
 /**
  * Por salón: gente sentada y lo que queda para vender. Las sillas que sobran
  * en una mesa ya reservada no cuentan como lugar disponible.
@@ -216,14 +223,20 @@ export function ocupar(d: Pick<DatosAnioNuevo, 'reservas' | 'mesas'>) {
 export function porSalon(d: DatosAnioNuevo) {
   const ocupadas = ocupar(d)
   return d.sectores.map((s) => {
-    const libres = d.mesas.filter((m) => m.sectorId === s.id && !ocupadas.has(m.id))
+    const mesas = d.mesas.filter((m) => m.sectorId === s.id)
+    const libres = mesas.filter((m) => !ocupadas.has(m.id))
+    const lugares = mesas.reduce((n, m) => n + m.capacidad, 0)
+    const lugaresLibres = libres.reduce((n, m) => n + m.capacidad, 0)
     return {
       id: s.id,
       nombre: s.nombre,
       // Un grupo repartido en dos salones cuenta en el de su primera mesa.
       personas: d.reservas.reduce((n, r) => n + (!r.cancelada && r.mesas[0]?.salonId === s.id ? r.adultos + r.menores + r.bebes : 0), 0),
       mesasLibres: libres.length,
-      lugaresLibres: libres.reduce((n, m) => n + m.capacidad, 0),
+      lugares,
+      lugaresLibres,
+      /** Porcentaje de lugares que ya no se pueden vender. */
+      ocupacion: porcentajeOcupado(lugares, lugaresLibres),
     }
   })
 }
@@ -264,6 +277,17 @@ export interface LineaActividad {
   usuario: string
   createdAt: string
 }
+
+/** Filtros del registro. Mover mesas en el diseñador no es tocar una reserva: va aparte. */
+export const GRUPOS_ACTIVIDAD: Array<{ id: string; texto: string; acciones: string[] }> = [
+  { id: 'reservas', texto: 'Todo', acciones: ['ALTA', 'EDICION', 'MOVIDA', 'CANCELACION', 'REACTIVACION', 'PAGO', 'PAGO_ANULADO'] },
+  { id: 'altas', texto: 'Altas', acciones: ['ALTA'] },
+  { id: 'cambios', texto: 'Cambios', acciones: ['EDICION'] },
+  { id: 'movidas', texto: 'Mesas movidas', acciones: ['MOVIDA'] },
+  { id: 'pagos', texto: 'Pagos', acciones: ['PAGO', 'PAGO_ANULADO'] },
+  { id: 'canceladas', texto: 'Canceladas', acciones: ['CANCELACION', 'REACTIVACION'] },
+  { id: 'plano', texto: 'Plano y link', acciones: ['PLANO', 'ACCESO', 'SISTEMA'] },
+]
 
 export interface EstadoBackup {
   estado: 'ENVIANDO' | 'OK' | 'ERROR'

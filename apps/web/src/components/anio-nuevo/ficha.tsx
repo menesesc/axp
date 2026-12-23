@@ -3,13 +3,14 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowRightLeft, Loader2, Minus, Plus, X } from 'lucide-react'
+import { ArrowRightLeft, ChevronDown, Loader2, Minus, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Campo, SelectSimple, avisarError, claseSelect, claseTextarea, enviar } from '@/components/eventos/comunes'
 import { pesos } from '@/components/dashboard/inicio'
 import { useUser } from '@/hooks/use-user'
+import { cn } from '@/lib/utils'
 import { parsearMonto } from '@/lib/eventos/constantes'
 import { SECCION } from '@/lib/permisos'
 import {
@@ -24,6 +25,7 @@ import {
   sinPlato,
   sumarRestriccion,
   textoForma,
+  textoPlatos,
   textoTurno,
   turnoActual,
   type DatosAnioNuevo,
@@ -33,11 +35,14 @@ import { Historial } from './actividad'
 import { CLAVE } from './datos'
 
 function Contador({ etiqueta, nota, valor, onChange, disabled }: { etiqueta: string; nota?: string | undefined; valor: number; onChange: (n: number) => void; disabled: boolean }) {
-  const boton = 'grid h-10 w-9 shrink-0 place-items-center text-slate-500 hover:text-slate-900 disabled:opacity-30'
+  const boton = 'grid h-11 w-12 shrink-0 place-items-center text-slate-500 sm:h-10 sm:w-9 hover:text-slate-900 disabled:opacity-30'
   return (
-    <div>
-      <span className="mb-1 block text-xs font-medium text-slate-500">{etiqueta}</span>
-      <div className="flex items-center rounded-md border border-slate-200 bg-white">
+    <div className="flex items-center gap-3 sm:block">
+      <span className="flex-1 text-[15px] sm:mb-1 sm:block sm:text-xs sm:font-medium sm:text-slate-500">
+        {etiqueta}
+        {nota && <span className="block text-xs text-slate-400 sm:hidden">{nota}</span>}
+      </span>
+      <div className="flex w-40 items-center rounded-xl border border-slate-200 bg-white sm:w-auto sm:rounded-md">
         <button type="button" className={boton} disabled={disabled || valor <= 0} onClick={() => onChange(valor - 1)} aria-label={`Menos ${etiqueta}`}>
           <Minus className="h-4 w-4" />
         </button>
@@ -54,8 +59,26 @@ function Contador({ etiqueta, nota, valor, onChange, disabled }: { etiqueta: str
           <Plus className="h-4 w-4" />
         </button>
       </div>
-      {nota && <span className="mt-1 block text-[11px] text-slate-400">{nota}</span>}
+      {nota && <span className="mt-1 hidden text-[11px] text-slate-400 sm:block">{nota}</span>}
     </div>
+  )
+}
+
+/**
+ * Grupo de datos. En el celular se pliega mostrando un resumen, así lo
+ * indispensable entra en una pantalla; en la compu está siempre abierto.
+ */
+function Grupo({ titulo, resumen, abierto: inicial = false, children }: { titulo: string; resumen: string; abierto?: boolean; children: React.ReactNode }) {
+  const [abierto, setAbierto] = useState(inicial)
+  return (
+    <section className="max-sm:rounded-xl max-sm:border max-sm:border-slate-200">
+      <button type="button" onClick={() => setAbierto((v) => !v)} aria-expanded={abierto} className="flex min-h-12 w-full items-center gap-3 px-3 text-left sm:hidden">
+        <span className="font-medium">{titulo}</span>
+        <span className="min-w-0 flex-1 truncate text-right text-sm text-slate-500">{resumen}</span>
+        <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', abierto && 'rotate-180')} />
+      </button>
+      <div className={cn('space-y-5 max-sm:border-t max-sm:border-slate-100 max-sm:p-3', !abierto && 'max-sm:hidden')}>{children}</div>
+    </section>
   )
 }
 
@@ -176,8 +199,11 @@ export function FichaReserva({
 
   return (
     <Sheet open onOpenChange={(v) => !v && cerrar()}>
-      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
-        <SheetHeader className="border-b border-slate-200 px-5 py-4 pr-12 text-left">
+      <SheetContent className="flex !h-dvh w-full flex-col gap-0 p-0 data-[state=open]:!duration-200 sm:max-w-xl"
+        // Al abrir una reserva para mirarla no tiene que saltar el teclado.
+        onOpenAutoFocus={(e) => r && e.preventDefault()}
+      >
+        <SheetHeader className="space-y-0.5 border-b border-slate-200 px-4 py-3 pr-12 text-left sm:px-5 sm:py-4">
           <SheetTitle>{r ? nombreCompleto(r) : 'Nueva reserva'}</SheetTitle>
           <SheetDescription>
             {r?.cancelada
@@ -188,8 +214,8 @@ export function FichaReserva({
           </SheetDescription>
         </SheetHeader>
 
-        <form onSubmit={enviarForm} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        <form onSubmit={enviarForm} className="flex min-h-0 flex-1 flex-col max-sm:[&_input:not([type=checkbox])]:text-base max-sm:[&_input:not([type=checkbox])]:h-11 max-sm:[&_select]:h-11 max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base">
+          <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:space-y-5 sm:px-5">
             <div className="grid grid-cols-2 gap-3">
               <Campo etiqueta="Apellido">
                 <Input value={f.apellido} disabled={!puede} autoFocus={!r} maxLength={100} onChange={(e) => poner({ apellido: mayusculas(e.target.value) })} />
@@ -199,7 +225,7 @@ export function FichaReserva({
               </Campo>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid gap-2 sm:grid-cols-3 sm:gap-3">
               <Contador etiqueta="Adultos" valor={f.adultos} disabled={!puede} onChange={(adultos) => poner({ adultos })} nota={datos.verImportes ? pesos(r?.precioAdulto ?? datos.fiesta.precioAdulto) : undefined} />
               <Contador etiqueta="Menores de 12" valor={f.menores} disabled={!puede} onChange={(menores) => poner({ menores })} nota={datos.verImportes ? pesos(r?.precioMenor ?? datos.fiesta.precioMenor) : undefined} />
               <Contador etiqueta="Bebés" valor={f.bebes} disabled={!puede} onChange={(bebes) => poner({ bebes })} nota="Sin cargo" />
@@ -245,7 +271,7 @@ export function FichaReserva({
               )}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input type="checkbox" checked={f.eligioMesa} disabled={!puede} onChange={(e) => poner({ eligioMesa: e.target.checked })} className="h-4 w-4 accent-slate-900" />
+                  <input type="checkbox" checked={f.eligioMesa} disabled={!puede} onChange={(e) => poner({ eligioMesa: e.target.checked })} className="h-5 w-5 accent-slate-900 sm:h-4 sm:w-4" />
                   Eligió mesa
                   <span className="text-xs text-slate-400">No mover sin consultarle</span>
                 </label>
@@ -265,8 +291,9 @@ export function FichaReserva({
               </div>
             </div>
 
+            <Grupo titulo="Platos y restricciones" resumen={[f.adultos ? textoPlatos(f) : '', f.restricciones.trim()].filter(Boolean).join(' · ')}>
             <div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
                 <Contador etiqueta="Salmón" valor={f.salmon} disabled={!puede} onChange={(salmon) => poner({ salmon })} />
                 <Contador etiqueta="Cordero" valor={f.cordero} disabled={!puede} onChange={(cordero) => poner({ cordero })} />
               </div>
@@ -288,7 +315,7 @@ export function FichaReserva({
                       key={x.texto}
                       type="button"
                       onClick={() => poner({ restricciones: sumarRestriccion(f.restricciones, i) })}
-                      className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs capitalize text-slate-600 hover:bg-slate-50"
+                      className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs capitalize max-sm:py-2 max-sm:text-sm text-slate-600 hover:bg-slate-50"
                     >
                       + {x.texto}
                     </button>
@@ -297,11 +324,14 @@ export function FichaReserva({
               )}
             </div>
 
+            </Grupo>
+
             <Campo etiqueta="Contacto">
               <textarea value={f.contacto} disabled={!puede} maxLength={2000} placeholder="Teléfono, email, Instagram…" onChange={(e) => poner({ contacto: e.target.value })} className={claseTextarea} />
             </Campo>
 
-            <div className="grid grid-cols-[10rem_1fr] gap-3">
+            <Grupo titulo="Fecha y observaciones" resumen={[fechaDM(f.fechaReserva), f.observaciones].filter(Boolean).join(' · ')}>
+            <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
               <Campo etiqueta="Fecha de reserva">
                 <Input type="date" value={f.fechaReserva} disabled={!puede} onChange={(e) => poner({ fechaReserva: e.target.value })} />
               </Campo>
@@ -310,8 +340,11 @@ export function FichaReserva({
               </Campo>
             </div>
 
-            <section className="space-y-3 border-t border-slate-200 pt-4">
-              <h3 className="text-sm font-semibold">Pagos</h3>
+            </Grupo>
+
+            <Grupo titulo={r ? 'Pagos' : 'Seña'} abierto={!!r} resumen={r ? `${r.pagos.length || 'Sin'} pagos` : pago.importe.trim() ? `$ ${pago.importe}` : 'Opcional'}>
+            <div className="space-y-3 sm:border-t sm:border-slate-200 sm:pt-4">
+              <h3 className="hidden text-sm font-semibold sm:block">Pagos</h3>
               {r && r.pagos.length > 0 && (
                 <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
                   {r.pagos.map((p) => (
@@ -369,7 +402,8 @@ export function FichaReserva({
                   </div>
                 </div>
               )}
-            </section>
+            </div>
+            </Grupo>
 
             {r && <Historial reservaId={r.id} />}
 
@@ -389,9 +423,9 @@ export function FichaReserva({
             )}
           </div>
 
-          <div className="flex items-center gap-4 border-t border-slate-200 bg-white px-5 py-3">
+          <div className="flex items-center gap-3 border-t border-slate-200 bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:gap-4 sm:px-5">
             {datos.verImportes && (
-              <div className="flex flex-1 gap-5 text-sm">
+              <div className="flex flex-1 gap-4 whitespace-nowrap text-sm sm:gap-5">
                 <div>
                   <p className="text-xs text-slate-500">Total</p>
                   <p className="ax-num font-semibold">{pesos(total)}</p>
@@ -403,9 +437,9 @@ export function FichaReserva({
               </div>
             )}
             {puede && (
-              <Button type="submit" className="ml-auto" disabled={ocupado || !f.apellido.trim() || personas === 0}>
+              <Button type="submit" className="ml-auto max-sm:h-12 max-sm:px-6 max-sm:text-base" disabled={ocupado || !f.apellido.trim() || personas === 0}>
                 {guardar.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                {r ? 'Guardar cambios' : 'Cargar reserva'}
+                Guardar
               </Button>
             )}
           </div>
